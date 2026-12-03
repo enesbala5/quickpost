@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "id": "local-publisher",
+  "type": "publisher",
+  "command": ["node", "index.mjs"],
+  "targets": [
+    { "platformId": "x", "accountId": "default", "label": "X", "icon": "𝕏", "limit": 280 },
+    { "platformId": "threads", "accountId": "default", "label": "Threads", "icon": "@", "limit": 500 }
+  ]
+}
