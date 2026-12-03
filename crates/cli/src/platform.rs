@@ -1,4 +1,4 @@
-//! Hyprland integration uses literal process arguments, never a shell or exec dispatcher.
+//! Hyprland integration uses literal process arguments, never a shell.
 use anyhow::{bail, Context, Result};
 use fs2::FileExt;
 use serde_json::Value;
@@ -10,7 +10,22 @@ use std::{
     time::{Duration, Instant},
 };
 
-fn client_address(clients: &Value) -> Result<Option<&str>> {
+const PARKED: &str = "special:quickpost-hidden";
+
+#[derive(Clone, Copy)]
+pub enum Visibility {
+    Show,
+    Toggle,
+    Hide,
+}
+
+struct Client<'a> {
+    address: &'a str,
+    parked: bool,
+    pinned: bool,
+}
+
+fn find_client(clients: &Value) -> Result<Option<Client<'_>>> {
     let clients = clients
         .as_array()
         .context("hyprctl clients did not return an array")?;
@@ -27,7 +42,11 @@ fn client_address(clients: &Value) -> Result<Option<&str>> {
         if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
             bail!("invalid Hyprland client address");
         }
-        return Ok(Some(address));
+        return Ok(Some(Client {
+            address,
+            parked: client["workspace"]["name"].as_str() == Some(PARKED),
+            pinned: client["pinned"].as_bool().unwrap_or(false),
+        }));
     }
     Ok(None)
 }
@@ -46,81 +65,167 @@ fn clients() -> Result<Value> {
     serde_json::from_slice(&output.stdout).context("parse hyprctl clients JSON")
 }
 
-fn focus_command(address: &str) -> Command {
-    let mut command = Command::new("hyprctl");
-    // Address came from client_address's strict hexadecimal validation. This is
-    // a Hyprland dispatcher expression, not shell code or user-authored text.
-    command.args([
-        "dispatch",
-        &format!("hl.dsp.focus({{ window = \"address:{address}\" }})"),
-    ]);
-    command
-}
-
-fn focus(address: &str) -> Result<()> {
-    let mut output = focus_command(address)
-        .output()
-        .context("focus Quickpost window")?;
-    // Older Hyprland releases predate Lua dispatchers. Focus is safe to retry;
-    // submission is not, and never passes through this helper.
-    if !output.status.success() || String::from_utf8_lossy(&output.stdout).trim() != "ok" {
-        output = Command::new("hyprctl")
-            .args(["dispatch", "focuswindow", &format!("address:{address}")])
+fn dispatch(lua: &str, legacy: &[&str]) -> Result<()> {
+    let run = |args: &[&str]| {
+        Command::new("hyprctl")
+            .arg("dispatch")
+            .args(args)
             .output()
-            .context("focus Quickpost using legacy dispatcher")?;
+            .context("run Hyprland dispatcher")
+    };
+    // Some hyprctl versions print an IPC error with a successful exit status.
+    let ok = |output: &std::process::Output| {
+        output.status.success() && output.stdout.trim_ascii() == b"ok"
+    };
+    let output = run(&[lua])?;
+    if ok(&output) {
+        return Ok(());
     }
-    // Some hyprctl versions print an IPC error with a successful process status.
-    if !output.status.success() || String::from_utf8_lossy(&output.stdout).trim() != "ok" {
-        bail!(
-            "hyprctl focus failed: {} {}",
-            String::from_utf8_lossy(&output.stdout).trim(),
-            String::from_utf8_lossy(&output.stderr).trim()
-        );
+    // Only use legacy dispatchers if the Lua expression was not recognized,
+    // not if an operation ran and reported an error.
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    if stdout.contains("Invalid dispatcher") || stdout.contains("does not exist") {
+        let output = run(legacy)?;
+        if ok(&output) {
+            return Ok(());
+        }
     }
-    Ok(())
+    bail!(
+        "hyprctl dispatch failed: {} {}",
+        stdout.trim(),
+        String::from_utf8_lossy(&output.stderr).trim()
+    );
 }
 
-pub fn open_composer() -> Result<&'static str> {
-    if std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_none() {
-        bail!("compose requires Hyprland for launch/focus; use draft/post commands headlessly");
+impl Client<'_> {
+    fn set_pinned(&self, pinned: bool) -> Result<()> {
+        if pinned != self.pinned {
+            let action = if pinned { "enable" } else { "disable" };
+            dispatch(
+                &format!(
+                    r#"hl.dsp.window.pin({{ window = "address:{}", action = "{action}" }})"#,
+                    self.address
+                ),
+                &["pin", &format!("address:{}", self.address)],
+            )?;
+        }
+        Ok(())
     }
-    // Serialize CLI launches until a new window is visible. The lock is transport
-    // coordination only, never a second draft store. It is released on any exit.
+
+    fn show(&self) -> Result<()> {
+        if self.parked {
+            // Restore to the focused monitor's regular workspace, not a special overlay.
+            dispatch(
+                &format!(
+                    r#"hl.dsp.window.move({{ window = "address:{}", monitor = "current", follow = false }})"#,
+                    self.address
+                ),
+                &[
+                    "movetoworkspacesilent",
+                    &format!("+0,address:{}", self.address),
+                ],
+            )?;
+        }
+        self.set_pinned(true)?;
+        dispatch(
+            &format!(r#"hl.dsp.focus({{ window = "address:{}" }})"#, self.address),
+            &["focuswindow", &format!("address:{}", self.address)],
+        )
+    }
+
+    fn hide(&self) -> Result<()> {
+        if self.parked {
+            return Ok(());
+        }
+        // A pinned window cannot move to a special workspace.
+        self.set_pinned(false)?;
+        if let Err(error) = dispatch(
+            &format!(
+                r#"hl.dsp.window.move({{ window = "address:{}", workspace = "{PARKED}", follow = false }})"#,
+                self.address
+            ),
+            &[
+                "movetoworkspacesilent",
+                &format!("{PARKED},address:{}", self.address),
+            ],
+        ) {
+            if self.pinned {
+                let _ = Client {
+                    pinned: false,
+                    ..*self
+                }
+                .set_pinned(true);
+            }
+            return Err(error);
+        }
+        Ok(())
+    }
+}
+
+pub fn composer(visibility: Visibility) -> Result<&'static str> {
+    if std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_none() {
+        bail!("composer visibility requires Hyprland; use draft/post commands headlessly");
+    }
+    // Serialize both the initial launch and subsequent visibility transitions.
     let runtime = std::env::var_os("XDG_RUNTIME_DIR")
         .context("XDG_RUNTIME_DIR is required for composer launch coordination")?;
-    let lock_path = PathBuf::from(runtime).join("quickpost-cli-launch.lock");
     let lock = OpenOptions::new()
         .create(true)
         .truncate(false)
         .read(true)
         .write(true)
-        .open(lock_path)
+        .open(PathBuf::from(runtime).join("quickpost-cli-launch.lock"))
         .context("open composer launch lock")?;
     lock.lock_exclusive().context("lock composer launch")?;
-    if let Some(address) = client_address(&clients()?)? {
-        focus(address)?;
-        return Ok("focused");
+    if let Some(client) = find_client(&clients()?)? {
+        if matches!(visibility, Visibility::Hide)
+            || (matches!(visibility, Visibility::Toggle) && !client.parked)
+        {
+            client.hide()?;
+            return Ok("hidden");
+        }
+        client.show()?;
+        return Ok(if client.parked { "shown" } else { "focused" });
     }
-    let mut child = Command::new("quickpost-ui")
+    if matches!(visibility, Visibility::Hide) {
+        return Ok("hidden");
+    }
+    let launcher =
+        std::env::var_os("QUICKPOST_UI_LAUNCHER").unwrap_or_else(|| "quickpost-ui".into());
+    let mut child = Command::new(launcher)
+        .env("QUICKPOST_MANAGED_CLI", std::env::current_exe()?)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
-        .context("launch quickpost-ui from PATH")?;
-    let deadline = Instant::now() + Duration::from_secs(5);
-    loop {
-        if let Some(address) = client_address(&clients()?)? {
-            focus(address)?;
-            return Ok("launched");
+        .context("launch quickpost-ui")?;
+    let deadline = Instant::now() + Duration::from_secs(12);
+    let startup = loop {
+        match clients() {
+            Ok(value) => match find_client(&value) {
+                Ok(Some(client)) => {
+                    client.show()?;
+                    return Ok("launched");
+                }
+                Ok(None) => (),
+                Err(error) => break error,
+            },
+            Err(error) => break error,
         }
-        if let Some(status) = child.try_wait().context("check quickpost-ui startup")? {
-            bail!("quickpost-ui exited before creating its window ({status}); run quickpost-ui directly for diagnostics");
+        match child.try_wait() {
+            Ok(Some(status)) => bail!("quickpost-ui exited before creating its window ({status}); run it directly for diagnostics"),
+            Ok(None) => (),
+            Err(error) => break error.into(),
         }
         if Instant::now() >= deadline {
-            bail!("quickpost-ui launched but its window did not appear within 5 seconds; it may still be starting, check before retrying");
+            break anyhow::anyhow!("quickpost-ui did not create a window within 12 seconds");
         }
-        thread::sleep(Duration::from_millis(100));
-    }
+        thread::sleep(Duration::from_millis(25));
+    };
+    // Do not leave a late-starting child to race the next shortcut press.
+    let _ = child.kill();
+    let _ = child.wait();
+    Err(startup)
 }
 
 #[cfg(test)]
@@ -129,14 +234,16 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn matches_exact_app_id_not_titles_or_other_apps() {
+    fn matches_exact_app_id_and_recognizes_parked_window() {
         let clients = json!([
             {"class": "terminal", "title": "Quickpost", "address": "0x1"},
             {"class": "quickpost-other", "address": "0x2"},
-            {"class": "quickpost", "address": "0xABC123"}
+            {"class": "quickpost", "address": "0xABC123", "workspace": {"name": PARKED}}
         ]);
-        assert_eq!(client_address(&clients).unwrap(), Some("0xABC123"));
-        assert_eq!(client_address(&json!([])).unwrap(), None);
+        let client = find_client(&clients).unwrap().unwrap();
+        assert_eq!(client.address, "0xABC123");
+        assert!(client.parked);
+        assert!(find_client(&json!([])).unwrap().is_none());
     }
 
     #[test]
@@ -148,18 +255,8 @@ mod tests {
             "0x1,dispatch,exec,evil",
             "123",
         ] {
-            assert!(client_address(&json!([{"class":"quickpost", "address":address}])).is_err());
+            assert!(find_client(&json!([{"class":"quickpost", "address":address}])).is_err());
         }
-        assert!(client_address(&json!({"error":"no compositor"})).is_err());
-    }
-
-    #[test]
-    fn focus_is_a_literal_argument_not_a_shell_expression() {
-        let command = focus_command("0x123");
-        assert_eq!(command.get_program(), "hyprctl");
-        assert_eq!(
-            command.get_args().collect::<Vec<_>>(),
-            ["dispatch", "hl.dsp.focus({ window = \"address:0x123\" })"]
-        );
+        assert!(find_client(&json!({"error":"no compositor"})).is_err());
     }
 }

@@ -13,8 +13,9 @@ flags. `quickpost --skill` prints this manual without opening state or a display
 - `quickpost target list|select SELECTOR`; `quickpost module list|link DIRECTORY|unlink ID`
 - `quickpost transform ID [--apply]`; `quickpost status ID`; `quickpost receipt`
 
-No subcommand is equivalent to `compose`. Only `compose` needs Hyprland, hyprctl
-and quickpost-ui in PATH. Every other command works headlessly. State isolation
+`quickpost toggle` is the Hyprland shortcut command; it shows or hides the composer without publishing.
+No subcommand is equivalent to `compose`. `compose` and `toggle` need Hyprland, hyprctl
+and quickpost-ui (use `scripts/quickpost` on NixOS). The other documented commands work headlessly. State isolation
 for tests/automation is available through QUICKPOST_HOME; otherwise core uses
 its normal XDG directories. Never point tests at your real state.
 
@@ -37,12 +38,11 @@ is not considered nonempty. Prefill is committed BEFORE launch/focus, so a
 launch failure leaves it saved: inspect `draft show`, then retry plain `compose`
 without reapplying the prefill. Compose NEVER publishes.
 
-Hyprland launch/focus matches the exact `quickpost` app ID, not a title. Existing
-windows are focused; otherwise `quickpost-ui` is started directly from PATH.
-A runtime-directory lock serializes concurrent launches until the window is
-visible (up to 5 seconds). On timeout the UI may still be starting: inspect it
-before retrying. The UI rereads shared revisions; no text travels in a shell
-command, compositor exec request, or ad-hoc IPC message.
+Hyprland launch/focus matches the exact `quickpost` app ID, not a title. A runtime
+lock serializes launches and visibility changes. `compose` restores and focuses
+the resident window or starts it if needed. `toggle` parks a shown window and
+restores a parked one. The UI rereads shared revisions when focused; no text
+travels in a shell command, compositor exec request or ad-hoc IPC message.
 
 `draft reset` explicitly clears the local draft through core, using its current
 revision; it never deletes your original image files. Concurrent edits fail

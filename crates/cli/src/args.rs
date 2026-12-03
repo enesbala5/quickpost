@@ -6,7 +6,7 @@ use std::path::PathBuf;
     name = "quickpost",
     version,
     about = "Compose locally or explicitly submit a Quickpost draft",
-    after_help = "Commands: compose, draft show/set/reset/save, post, target list/select, module list/link/unlink, transform, status, receipt.\nUse --skill for the complete automation and safety manual."
+    after_help = "Commands: compose, toggle, draft show/set/reset/save, post, target list/select, module list/link/unlink, transform, status, receipt.\nUse --skill for the complete automation and safety manual."
 )]
 pub(crate) struct Cli {
     /// Print the installed automation manual without opening state or a GUI
@@ -29,6 +29,10 @@ pub(crate) enum Command {
         #[arg(long)]
         replace: bool,
     },
+    /// Show or hide the single resident composer on Hyprland
+    Toggle,
+    #[command(hide = true)]
+    Hide,
     /// Inspect/edit the local draft or explicitly save it to its provider
     Draft {
         #[command(subcommand)]

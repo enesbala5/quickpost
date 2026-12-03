@@ -47,8 +47,17 @@ pub(crate) fn execute(cli: Cli) -> Result<Value> {
         changes: Changes::default(),
         replace: false,
     });
+    let visibility = match command {
+        Command::Toggle => Some(platform::Visibility::Toggle),
+        Command::Hide => Some(platform::Visibility::Hide),
+        _ => None,
+    };
+    if let Some(visibility) = visibility {
+        return Ok(json!({"action": platform::composer(visibility)?}));
+    }
     let app = App::open().context("open Quickpost state")?;
     match command {
+        Command::Toggle | Command::Hide => unreachable!("handled before opening state"),
         Command::Compose { changes, replace } => {
             let mut draft = app.snapshot()?;
             if changes.any() || replace {
@@ -63,7 +72,7 @@ pub(crate) fn execute(cli: Cli) -> Result<Value> {
                 }
                 draft = app.save(changes.apply(&app, draft)?)?;
             }
-            let action = platform::open_composer().context(
+            let action = platform::composer(platform::Visibility::Show).context(
                 "draft retained; could not open/focus quickpost-ui (retry compose without prefill)",
             )?;
             Ok(json!({"action": action, "draft": json!(draft)}))

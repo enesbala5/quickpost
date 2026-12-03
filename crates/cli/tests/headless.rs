@@ -328,7 +328,7 @@ fn transforms_preview_then_explicitly_apply_and_status_never_saves() {
 
 #[cfg(unix)]
 #[test]
-fn compose_launch_then_repeat_focus_uses_mock_hyprland_and_ui_only() {
+fn compose_and_toggle_reuse_the_same_window_and_restore_pin() {
     use std::os::unix::fs::PermissionsExt;
     let h = Harness::new();
     let bin = h.path().join("bin");
@@ -341,9 +341,25 @@ fn compose_launch_then_repeat_focus_uses_mock_hyprland_and_ui_only() {
         (
             "hyprctl",
             r#"if [ "$1" = '-j' ]; then
-  if [ -f "$QP_TEST_WINDOW" ]; then printf '[{"class":"quickpost","address":"0x123"}]'; else printf '[]'; fi
+  if [ ! -f "$QP_TEST_WINDOW" ]; then printf '[]'; exit 0; fi
+  workspace=2
+  pinned=false
+  [ ! -f "$QP_TEST_WINDOW.parked" ] || workspace=special:quickpost-hidden
+  [ ! -f "$QP_TEST_WINDOW.pinned" ] || pinned=true
+  printf '[{"class":"quickpost","address":"0x123","workspace":{"name":"%s"},"pinned":%s}]' "$workspace" "$pinned"
 else
   printf '%s\n' "$@" >> "$QP_TEST_FOCUS"
+  case "$2" in
+    *'action = "disable"'*) rm -f "$QP_TEST_WINDOW.pinned";;
+    *'action = "enable"'*) touch "$QP_TEST_WINDOW.pinned";;
+    *'workspace = "special:quickpost-hidden"'*)
+      [ ! -f "$QP_TEST_WINDOW.pinned" ] || exit 1
+      touch "$QP_TEST_WINDOW.parked";;
+    *'monitor = "current"'*) rm -f "$QP_TEST_WINDOW.parked";;
+    *'hl.dsp.focus'*)
+      [ -f "$QP_TEST_WINDOW.pinned" ] && [ ! -f "$QP_TEST_WINDOW.parked" ] || exit 1;;
+    *) exit 1;;
+  esac
   printf 'ok\n'
 fi
 "#,
@@ -385,6 +401,12 @@ fi
         "launched"
     );
     assert_eq!(run(&["compose"])["action"], "focused");
+    assert_eq!(run(&["toggle"])["action"], "hidden");
+    assert!(h.path().join("window.parked").exists());
+    assert_eq!(run(&["toggle"])["action"], "shown");
+    assert!(h.path().join("window.pinned").exists());
+    assert_eq!(run(&["hide"])["action"], "hidden");
+    assert_eq!(run(&["compose"])["action"], "shown");
     assert_eq!(
         fs::read_to_string(h.path().join("launch")).unwrap(),
         "launch\n"
