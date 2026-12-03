@@ -5,7 +5,7 @@ use anyhow::Result;
 use gpui::{App, Context, Window};
 use quickpost_core::{Draft, Receipt};
 
-use super::{Command, Composer, Screen, Submit, Success};
+use super::{Command, Composer, Notice, Screen, Submit, Success};
 use crate::{receipt, schedule};
 
 impl Composer {
@@ -162,18 +162,20 @@ impl Composer {
                             this.show_success(label, scheduled, window, cx);
                         }
                         "draft" => {
-                            this.message = Some("Draft saved to publisher. Nothing posted.".into())
+                            this.message = Some(Notice::Info(
+                                "Draft saved to publisher. Nothing posted.".into(),
+                            ))
                         }
                         "accepted" => {
-                            this.message = Some(
+                            this.message = Some(Notice::Info(
                                 "Accepted, not confirmed. Check the publisher before retrying."
                                     .into(),
-                            )
+                            ))
                         }
                         status => {
-                            this.message = Some(format!(
+                            this.message = Some(Notice::Info(format!(
                                 "Unexpected status: {status}. Check the publisher before retrying."
-                            ))
+                            )))
                         }
                     },
                     Err(error) => this.failed(error, cx),

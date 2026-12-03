@@ -157,8 +157,9 @@ impl Composer {
         self.busy = None;
         match result {
             Ok(Paste::Text(_)) if generation != self.generation => {
-                self.message = Some(
+                self.show_error(
                     "Paste canceled: draft changed while reading clipboard. Try again.".into(),
+                    cx,
                 );
             }
             Ok(paste) => self.finish_paste(paste, selection, window, cx),
@@ -187,7 +188,11 @@ impl Composer {
                     self.changed(window, cx);
                 }
                 if !self.conflict {
-                    self.message = error;
+                    if let Some(error) = error {
+                        self.show_error(error, cx);
+                    } else if !self.save_failed {
+                        self.message = None;
+                    }
                 }
             }
         }
@@ -198,6 +203,20 @@ impl Composer {
 
     pub fn copy_local(&mut self, _: &mut Window, cx: &mut Context<Self>) {
         cx.write_to_clipboard(ClipboardItem::new_string(self.draft.text.clone()));
+    }
+
+    pub fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.locked() && self.screen != Screen::Compose {
+            if !self.conflict && !self.save_failed {
+                self.message = None;
+            }
+            self.screen(Screen::Compose, window, cx);
+        } else if self.keys && !self.locked() {
+            self.keys = false;
+            cx.notify();
+        } else {
+            self.command(Command::Hide, window, cx);
+        }
     }
 
     pub(super) fn key(&mut self, stroke: &Keystroke, window: &mut Window, cx: &mut Context<Self>) {
@@ -216,17 +235,7 @@ impl Composer {
         }
 
         match key {
-            "escape" if plain => {
-                if !self.locked() && self.screen != Screen::Compose {
-                    self.message = None;
-                    self.screen(Screen::Compose, window, cx);
-                } else if self.keys && !self.locked() {
-                    self.keys = false;
-                    cx.notify();
-                } else {
-                    self.command(Command::Hide, window, cx);
-                }
-            }
+            "escape" if plain => self.escape(window, cx),
             "f1" if plain && self.screen == Screen::Compose && self.success.is_none() => {
                 self.keys = !self.keys;
                 cx.notify();

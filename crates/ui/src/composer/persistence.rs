@@ -1,10 +1,12 @@
 //! Persist local changes without losing edits made during an in-flight write.
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use gpui::{Context, EntityInputHandler, Task, Window};
+use gpui::{ClipboardItem, Context, EntityInputHandler, Task, Window};
 use quickpost_core::{App as Host, Conflict, Draft};
 
-use super::{Command, Composer, Screen};
+use super::{Command, Composer, Notice, Screen};
+
+const ERROR_DURATION: Duration = Duration::from_millis(3800);
 
 impl Composer {
     pub(super) fn run<T: Send + 'static>(
@@ -156,12 +158,49 @@ impl Composer {
     pub(super) fn failed(&mut self, error: anyhow::Error, cx: &mut Context<Self>) {
         self.next = None;
         self.conflict |= error.is::<Conflict>();
-        self.message = Some(if self.conflict {
+        let text = if self.conflict {
             "Draft changed in another client. Copy local text or reload the saved draft.".into()
         } else {
             format!("{error:#}")
-        });
+        };
+        self.show_error(text, cx);
+    }
+
+    pub(super) fn show_error(&mut self, text: String, cx: &mut Context<Self>) {
+        let start = Instant::now();
+        self.message = Some(Notice::Error { text, start });
+        // Keep recovery actions visible until the conflict is resolved or the save succeeds.
+        self.error_timer = if self.conflict || self.save_failed {
+            None
+        } else {
+            Some(cx.spawn(async move |weak, cx| {
+                cx.background_executor().timer(ERROR_DURATION).await;
+                let _ = weak.update(cx, |this, cx| {
+                    if matches!(this.message, Some(Notice::Error { start: shown, .. }) if shown == start) {
+                        this.message = None;
+                        cx.notify();
+                    }
+                });
+            }))
+        };
         cx.notify();
+    }
+
+    pub fn copy_error(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.busy.is_some() || self.conflict || self.save_failed {
+            return;
+        }
+        if let Some(Notice::Error { text, .. }) = &self.message {
+            cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+            self.message = None;
+            self.error_timer = None;
+            if self.screen == Screen::Compose {
+                self.focus_editor(window, cx);
+            } else {
+                self.pane_focus.focus(window);
+            }
+            cx.notify();
+        }
     }
 
     pub fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {

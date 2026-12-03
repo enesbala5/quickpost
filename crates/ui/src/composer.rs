@@ -108,6 +108,11 @@ pub enum Command {
     Hide,
 }
 
+pub enum Notice {
+    Info(String),
+    Error { text: String, start: Instant },
+}
+
 pub struct Composer {
     host: Host,
     pub draft: Draft,
@@ -118,7 +123,7 @@ pub struct Composer {
     pub mode: Mode,
     pub keys: bool,
     pub modules: Vec<Manifest>,
-    pub message: Option<String>,
+    pub message: Option<Notice>,
     pub busy: Option<&'static str>,
     pub conflict: bool,
     pub preview: Option<Draft>,
@@ -137,6 +142,7 @@ pub struct Composer {
     generation: u64,
     next: Option<Command>,
     save_timer: Option<Task<()>>,
+    error_timer: Option<Task<()>>,
     status_task: Option<Task<()>>,
     editor_change: Subscription,
     _subscriptions: Vec<Subscription>,
@@ -199,7 +205,10 @@ impl Composer {
 
         let (modules, message) = match modules {
             Ok(modules) => (modules, None),
-            Err(error) => (Vec::new(), Some(format!("Loading modules: {error:#}"))),
+            Err(error) => (
+                Vec::new(),
+                Some(Notice::Info(format!("Loading modules: {error:#}"))),
+            ),
         };
         Self {
             host,
@@ -230,6 +239,7 @@ impl Composer {
             generation: 0,
             next: None,
             save_timer: None,
+            error_timer: None,
             status_task: None,
             editor_change,
             _subscriptions: vec![calendar_change, key_intercept, active],

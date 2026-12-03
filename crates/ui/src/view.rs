@@ -2,6 +2,8 @@
 mod channels;
 mod compose;
 
+use std::time::Duration;
+
 pub(crate) use channels::{Assets, ChannelMotion};
 mod panels;
 
@@ -12,7 +14,7 @@ use gpui::{
 };
 
 use crate::{
-    composer::{Composer, Screen},
+    composer::{Composer, Notice, Screen},
     receipt,
 };
 
@@ -20,6 +22,7 @@ use crate::{
 pub const SURFACE: u32 = 0x111211d9;
 pub const INK: u32 = 0xd2d1ca;
 pub const MUTED: u32 = 0x96958f;
+pub const PLACEHOLDER: u32 = 0x747770;
 pub const EDGE: u32 = 0x30312e;
 pub const UI_FONT: &str = "Geist";
 pub const MONO_FONT: &str = "Geist Mono";
@@ -28,6 +31,10 @@ const ACTIVE: u32 = 0xd2d1ca14;
 const RULE: u32 = 0xd2d1ca1a;
 const CAP: u32 = 0xd2d1ca0f;
 const WARNING: u32 = 0xd2b187;
+const ERROR: u32 = 0xf2a29d;
+const ERROR_TINT: u32 = 0xf277711a;
+const ERROR_RULE: u32 = 0xf2777152;
+const SHAKE_DURATION: Duration = Duration::from_millis(280);
 
 impl Render for Composer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -68,7 +75,7 @@ impl Render for Composer {
             .gap_2()
             .overflow_hidden()
             .child(content)
-            .when_some(self.banner(cx), |frame, banner| frame.child(banner))
+            .when_some(self.banner(window, cx), |frame, banner| frame.child(banner))
     }
 }
 
@@ -119,27 +126,66 @@ impl Composer {
             .child(label)
     }
 
-    fn banner(&mut self, cx: &Context<Self>) -> Option<Div> {
-        let message = self
-            .busy
-            .map(str::to_owned)
-            .or_else(|| self.message.clone())?;
+    fn banner(&mut self, window: &mut Window, cx: &Context<Self>) -> Option<Div> {
+        let (message, error) = if let Some(busy) = self.busy {
+            (busy.to_owned(), None)
+        } else {
+            match self.message.as_ref()? {
+                Notice::Info(text) => (text.clone(), None),
+                Notice::Error { text, start } => (text.clone(), Some(start.elapsed())),
+            }
+        };
+        let can_copy = error.is_some() && !self.conflict && !self.save_failed;
+        let offset = error
+            .filter(|elapsed| !self.reduced && *elapsed < SHAKE_DURATION)
+            .map_or(0., |elapsed| {
+                window.request_animation_frame();
+                let progress = elapsed.as_secs_f32() / SHAKE_DURATION.as_secs_f32();
+                3. * (1. - progress) * (progress * 2. * std::f32::consts::TAU).sin()
+            });
         Some(
             column()
+                .flex_shrink_0()
                 .gap_1()
-                .border_t_1()
-                .border_color(rgba(RULE))
-                .pt_2()
+                .when(error.is_some(), |el| {
+                    el.rounded(px(5.))
+                        .border_1()
+                        .border_color(rgba(ERROR_RULE))
+                        .bg(rgba(ERROR_TINT))
+                        .px_2()
+                        .py_1()
+                })
+                .when(error.is_none(), |el| {
+                    el.border_t_1().border_color(rgba(RULE)).pt_2()
+                })
                 .child(
-                    div()
-                        .text_sm()
-                        .line_clamp(3)
-                        .text_color(rgb(if self.conflict || self.save_failed {
-                            WARNING
-                        } else {
-                            MUTED
-                        }))
-                        .child(message),
+                    row()
+                        .gap_2()
+                        .child(
+                            div()
+                                .relative()
+                                .left(px(offset))
+                                .flex_1()
+                                .min_w_0()
+                                .text_sm()
+                                .line_clamp(3)
+                                .text_color(rgb(if error.is_some() { ERROR } else { MUTED }))
+                                .child(message),
+                        )
+                        .when(can_copy, |el| {
+                            el.child(
+                                self.control(
+                                    "copy-error",
+                                    "Copy",
+                                    false,
+                                    true,
+                                    cx,
+                                    Self::copy_error,
+                                )
+                                .flex_shrink_0()
+                                .text_color(rgb(ERROR)),
+                            )
+                        }),
                 )
                 .when(self.conflict, |el| {
                     el.child(
