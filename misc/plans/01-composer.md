@@ -4,7 +4,7 @@
 
 ## What ships
 
-`Super+T` opens a focused, bottom-right GPUI composer on Hyprland. Type, paste a screenshot, paste an existing local image path or attach an image; the composer renders the image, not its filename. The CLI can open and prefill the same popup or explicitly submit without a GUI. Publish now or schedule through one connected X account. A scheduled post does not need Quickpost to stay open. No feed, calendar, account setup UI, marketplace or custom backend.
+`Super+T` opens a focused, bottom-centered `540×200` GPUI composer on Hyprland. Type, paste a screenshot, paste an existing local image path or attach an image; the composer renders the image, not its filename. The CLI can open and prefill the same popup or explicitly submit without a GUI. Publish now or schedule through one connected X account. A scheduled post does not need Quickpost to stay open. No feed, calendar, account setup UI, marketplace or custom backend.
 
 One local draft survives `Esc`, restart and provider failure, including its images, selected target and intended schedule. Keep app-owned attachment copies so clipboard content or an original file going away doesn't break the draft. Clear only on confirmed success or explicit reset; reset never deletes the user's original files. An example transform and an extensible footer count are enough for v0.1; no built-in AI service required.
 
@@ -12,7 +12,7 @@ One local draft survives `Esc`, restart and provider failure, including its imag
 
 Zernio is the default configured **publisher**; X is the first **destination**. Zernio uses exactly the same public interface as a replacement. Unlinking it is supported: the editor still opens, and submit reports that the selected target needs a publisher rather than silently selecting another account. No credentials are bundled. Adding another publisher for X must not require modifying the composer. Likewise a publisher can advertise more than one destination.
 
-The placeholder reads **Draft a post for [𝕏 X]**. The badge is a control, not part of the editable text. The bottom-left icon strip shows configured destinations, highlights the active one and remains visible after typing. Select a destination via its badge, icon or keyboard. Switching preserves text and images and recalculates counts and constraints for the new target. Use provider-supplied display names/icons with an accessible text fallback. Only X needs to work at launch; `[X] [Threads]` illustrates the layout when another target is actually available. Treat this as switching one active destination, not cross-posting.
+The footer shows a clickable **Draft ▾ / Post ▾** mode control and the active channel badge. Select a destination via the channel control, the targets picker, or keyboard (`Ctrl+Tab`, `Alt+←/→`). Switching preserves text and images and recalculates counts and constraints for the new target. Use provider-supplied display names/icons with an accessible text fallback. Only X needs to work at launch; multiple destinations appear in the picker. Treat this as switching one active destination, not cross-posting.
 
 ## Module boundaries (proposed)
 
@@ -56,13 +56,15 @@ interface PostInput {
 
 ## Keyboard and CLI
 
-Keep the normal footer to the active destination(s) and one quiet line: **Ctrl ↵ Send · Esc Hide · F1 Keys**. Change Send to Schedule when a time is set. `F1` expands the full keymap in place; picker/reset states show their own hints. No hover-only shortcuts. Proposed bindings:
+Keep the footer to mode, active channel, and a quiet always-visible hint line: **Ctrl ↵ Post · Esc · ⇧Tab Mode · Ctrl+Tab Channel**. Change Post to Schedule when a time is set, or Draft when mode is Draft. `F1` expands the full keymap in place; picker/reset states show their own hints. No hover-only shortcuts. Proposed bindings:
 
 | Action | Behavior |
 | --- | --- |
-| `Enter` / `Ctrl+Enter` | Newline / submit using the displayed destination and schedule. |
+| `Enter` / `Ctrl+Enter` | Newline / submit using the current mode (Draft saves remotely; Post publishes or schedules). |
+| `Shift+Tab` | Cycle Draft ↔ Post. The mode control is also clickable (label + chevron). |
+| `Ctrl+Tab` | Cycle the active channel/destination. |
 | `Ctrl+Shift+Enter` | Open date/time picker, display timezone, return to compose before submit. |
-| `Alt+←` / `Alt+→` | Switch destination. `Tab` also reaches icons, attachment removal, transforms and actions. |
+| `Alt+←` / `Alt+→` | Switch destination. `Tab` also reaches controls, attachment removal, transforms and actions. |
 | `Esc` | Back out of the picker, or hide the composer; keep the draft. |
 | `Ctrl+C` | Copy selected text. With nothing selected, show **Reset draft? Enter reset · Esc keep** before clearing text, attachments and schedule. This binding is for the popup, not the terminal. |
 
