@@ -34,7 +34,7 @@ fn launch() -> Result<()> {
         theme.font_size = px(14.);
         theme.background = rgba(view::SURFACE).into();
         theme.foreground = rgb(view::INK).into();
-        theme.muted_foreground = rgb(view::MUTED).into();
+        theme.muted_foreground = rgb(view::PLACEHOLDER).into();
         theme.caret = rgb(view::INK).into();
         theme.selection = rgb(0x474942).into();
         theme.border = rgb(view::EDGE).into();

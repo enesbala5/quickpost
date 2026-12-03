@@ -12,6 +12,7 @@ use crate::composer::{Composer, TargetChoice};
 
 const WIDTH: f32 = 32.;
 const HEIGHT: f32 = 24.;
+const ICON_SIZE: f32 = 12.;
 const X: &str = "quickpost/x.svg";
 const THREADS: &str = "quickpost/threads.svg";
 
@@ -131,11 +132,12 @@ impl Composer {
                         .items_center()
                         .justify_center()
                         .when_some(asset, |el, path| {
-                            el.child(svg().path(path).size(px(16.)).text_color(rgb(if selected {
-                                INK
-                            } else {
-                                MUTED
-                            })))
+                            el.child(
+                                svg()
+                                    .path(path)
+                                    .size(px(ICON_SIZE))
+                                    .text_color(rgb(if selected { INK } else { MUTED })),
+                            )
                         })
                         .when(asset.is_none(), |el| el.child(choice.icon_label()));
                     self.control(
@@ -156,7 +158,7 @@ impl Composer {
                     .h(px(HEIGHT))
                     .p_0()
                     .rounded_full()
-                    .text_size(px(16.))
+                    .text_size(px(ICON_SIZE))
                     .when(selected, |el| el.text_color(rgb(INK)))
                     .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
                 })),

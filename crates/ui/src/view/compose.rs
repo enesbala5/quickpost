@@ -7,7 +7,7 @@ use gpui::{
 use gpui_component::input::Input;
 use quickpost_core::Media;
 
-use super::{ACTIVE, EDGE, INK, MUTED, RULE, WARNING, column, keycap, quiet, row};
+use super::{ACTIVE, EDGE, INK, MUTED, PLACEHOLDER, RULE, WARNING, column, keycap, quiet, row};
 use crate::{
     composer::{Command, Composer, Mode, Screen},
     schedule,
@@ -19,16 +19,31 @@ impl Composer {
         // The input owns caret movement, scrolling, selection, and platform IME.
         // Leave it writable while the clipboard worker holds a captured selection.
         let disabled = self.locked() && self.busy != Some("Reading clipboard…");
-        let editor = div().flex_1().min_h_0().w_full().overflow_hidden().child(
-            Input::new(&self.editor)
-                .appearance(false)
-                .tab_index(0)
-                .disabled(disabled)
-                .h_full()
-                .p_0()
-                .text_size(px(15.5))
-                .line_height(px(23.)),
-        );
+        let editor = div()
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .overflow_hidden()
+            .child(
+                Input::new(&self.editor)
+                    .appearance(false)
+                    .tab_index(0)
+                    .disabled(disabled)
+                    .h_full()
+                    .p_0()
+                    .text_size(px(15.5))
+                    .line_height(px(23.)),
+            )
+            .when(self.draft.text.is_empty(), |el| {
+                el.child(
+                    quiet("Ctrl+V to paste · Ctrl+O to attach an image")
+                        .absolute()
+                        .top(px(27.))
+                        .left_0()
+                        .text_color(rgb(PLACEHOLDER)),
+                )
+            });
         let media = self.draft.media.clone();
         let thumbs = (!media.is_empty()).then(|| self.thumbnails(&media, true, cx));
         let scheduled = self
@@ -98,18 +113,21 @@ impl Composer {
                     .child(
                         self.control(
                             "hide-key",
-                            keycap("Esc"),
+                            row()
+                                .gap_1()
+                                .child(if self.keys { "Close keys" } else { "Hide" })
+                                .child(keycap("Esc")),
                             false,
-                            !self.locked() && !self.conflict,
+                            self.keys && !self.locked() || enabled,
                             cx,
-                            |this, window, cx| this.command(Command::Hide, window, cx),
+                            Self::escape,
                         )
-                        .p_0(),
+                        .px_1(),
                     )
                     .child(
                         self.control(
                             "keys-key",
-                            keycap("F1"),
+                            row().gap_1().child("Shortcuts").child(keycap("F1")),
                             self.keys,
                             true,
                             cx,
@@ -118,7 +136,7 @@ impl Composer {
                                 cx.notify();
                             },
                         )
-                        .p_0(),
+                        .px_1(),
                     )
                     .child(
                         self.control(
