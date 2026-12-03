@@ -1,0 +1,292 @@
+//! Multiline editing, key dispatch, and local attachment inputs.
+use std::path::{Path, PathBuf};
+
+use anyhow::Result;
+use gpui::{
+    AppContext, ClipboardItem, Context, Entity, EntityInputHandler, Focusable, Keystroke,
+    PathPromptOptions, Subscription, Window,
+};
+use gpui_component::input::{InputEvent, InputState};
+
+use super::{Command, Composer, Screen, Submit};
+use crate::clipboard::{self, Content, Paste};
+
+impl Composer {
+    pub(super) fn new_editor(
+        text: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> (Entity<InputState>, Subscription) {
+        let editor = cx.new(|cx| {
+            InputState::new(window, cx)
+                .multi_line(true)
+                .default_value(text.to_owned())
+        });
+        let change = cx.subscribe_in(&editor, window, |this, input, event, window, cx| {
+            if let InputEvent::Change = event {
+                let value = input.read(cx).value().to_string();
+                if this.draft.text != value {
+                    this.draft.text = value;
+                    this.changed(window, cx);
+                }
+            }
+        });
+        (editor, change)
+    }
+
+    pub(super) fn replace_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // Undo history must never bring back a reset or superseded draft.
+        let focused = self.editor.read(cx).focus_handle(cx).is_focused(window);
+        (self.editor, self.editor_change) = Self::new_editor(&self.draft.text, window, cx);
+        if focused {
+            self.focus_editor(window, cx);
+        }
+    }
+
+    pub fn attach(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.locked() || self.conflict {
+            return;
+        }
+        self.busy = Some("Choose an image…");
+        let paths = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: true,
+            prompt: Some("Attach images".into()),
+        });
+        cx.spawn_in(window, async move |weak, cx| {
+            let result = paths.await;
+            let _ = cx.update(|window, cx| {
+                weak.update(cx, |this, cx| {
+                    this.busy = None;
+                    match result {
+                        Ok(Ok(Some(paths))) => this.import(paths, window, cx),
+                        Ok(Err(error)) => {
+                            this.failed(error, cx);
+                            this.persist(window, cx);
+                        }
+                        _ => this.persist(window, cx),
+                    }
+                    cx.notify();
+                })
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn import(&mut self, paths: Vec<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
+        self.busy = Some("Attaching images…");
+        let slots = 32usize.saturating_sub(self.draft.media.len());
+        self.run(
+            window,
+            cx,
+            move |host| clipboard::import_paths(&host, paths, slots),
+            |this, paste, window, cx| {
+                this.busy = None;
+                this.finish_paste(paste, None, window, cx);
+            },
+        )
+        .detach();
+    }
+
+    pub fn remove_media(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        if self.locked() || self.conflict {
+            return;
+        }
+        self.draft.media.retain(|media| media.path != path);
+        self.changed(window, cx);
+        self.focus_editor(window, cx);
+    }
+
+    fn paste(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.locked() || self.conflict {
+            return;
+        }
+        let selection = self
+            .editor
+            .update(cx, |input, cx| input.selected_text_range(true, window, cx))
+            .map(|value| value.range);
+        let generation = self.generation;
+        let slots = 32usize.saturating_sub(self.draft.media.len());
+        self.busy = Some("Reading clipboard…");
+        self.run(
+            window,
+            cx,
+            move |host| {
+                clipboard::read_wayland()?
+                    .map(|content| content.prepare(&host, slots))
+                    .transpose()
+            },
+            move |this, result, window, cx| match result {
+                Ok(Some(paste)) => this.paste_done(Ok(paste), generation, selection, window, cx),
+                Ok(None) => match cx.read_from_clipboard().and_then(Content::from_gpui) {
+                    Some(content) => {
+                        this.run(
+                            window,
+                            cx,
+                            move |host| content.prepare(&host, slots),
+                            move |this, result, window, cx| {
+                                this.paste_done(result, generation, selection, window, cx);
+                            },
+                        )
+                        .detach();
+                    }
+                    None => {
+                        this.busy = None;
+                        this.persist(window, cx);
+                        cx.notify();
+                    }
+                },
+                Err(error) => this.paste_done(Err(error), generation, selection, window, cx),
+            },
+        )
+        .detach();
+        cx.notify();
+    }
+
+    fn paste_done(
+        &mut self,
+        result: Result<Paste>,
+        generation: u64,
+        selection: Option<std::ops::Range<usize>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.busy = None;
+        match result {
+            Ok(Paste::Text(_)) if generation != self.generation => {
+                self.message = Some(
+                    "Paste canceled: draft changed while reading clipboard. Try again.".into(),
+                );
+            }
+            Ok(paste) => self.finish_paste(paste, selection, window, cx),
+            Err(error) => self.failed(error, cx),
+        }
+        self.persist(window, cx);
+        cx.notify();
+    }
+
+    fn finish_paste(
+        &mut self,
+        paste: Paste,
+        selection: Option<std::ops::Range<usize>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match paste {
+            Paste::Text(text) => {
+                self.editor.update(cx, |input, cx| {
+                    input.replace_text_in_range(selection, &text, window, cx)
+                });
+            }
+            Paste::Media(media, error) => {
+                if !media.is_empty() {
+                    self.draft.media.extend(media);
+                    self.changed(window, cx);
+                }
+                if !self.conflict {
+                    self.message = error;
+                }
+            }
+        }
+        // A pending autosave may have fired while the picker/import owned the mutation slot.
+        self.persist(window, cx);
+        cx.notify();
+    }
+
+    pub fn copy_local(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        cx.write_to_clipboard(ClipboardItem::new_string(self.draft.text.clone()));
+    }
+
+    pub(super) fn key(&mut self, stroke: &Keystroke, window: &mut Window, cx: &mut Context<Self>) {
+        let m = stroke.modifiers;
+        let plain = !m.control && !m.alt && !m.platform && !m.shift;
+        let ctrl = m.control && !m.alt && !m.platform;
+        let key = stroke.key.as_str();
+        let editor_focused = self.editor.read(cx).focus_handle(cx).is_focused(window);
+        if editor_focused
+            && self
+                .editor
+                .update(cx, |input, cx| input.marked_text_range(window, cx))
+                .is_some()
+        {
+            return; // Leave IME candidate / commit keystrokes with the editor.
+        }
+
+        match key {
+            "escape" if plain => {
+                if !self.locked() && self.screen != Screen::Compose {
+                    self.message = None;
+                    self.screen(Screen::Compose, window, cx);
+                } else if self.keys && !self.locked() {
+                    self.keys = false;
+                    cx.notify();
+                } else {
+                    self.command(Command::Hide, window, cx);
+                }
+            }
+            "f1" if plain && self.screen == Screen::Compose && self.success.is_none() => {
+                self.keys = !self.keys;
+                cx.notify();
+            }
+            "enter" if ctrl && m.shift && self.screen == Screen::Compose => {
+                self.open_schedule(window, cx)
+            }
+            "enter" if ctrl && !m.shift && self.screen == Screen::Compose => {
+                self.command(Command::Submit(Submit::Post), window, cx);
+            }
+            "left" | "right"
+                if m.alt
+                    && !m.shift
+                    && !m.control
+                    && !m.platform
+                    && matches!(self.screen, Screen::Compose | Screen::Targets)
+                    && !self.locked() =>
+            {
+                self.step_target(if key == "left" { -1 } else { 1 }, window, cx);
+            }
+            "enter"
+                if plain && self.screen == Screen::Reset && self.pane_focus.is_focused(window) =>
+            {
+                self.reset(window, cx)
+            }
+            "enter"
+                if plain
+                    && self.screen == Screen::Schedule
+                    && self.time.read(cx).focus_handle(cx).is_focused(window) =>
+            {
+                if self
+                    .time
+                    .update(cx, |input, cx| input.marked_text_range(window, cx))
+                    .is_some()
+                {
+                    return;
+                }
+                self.apply_schedule(window, cx);
+            }
+            "o" if ctrl && !m.shift && self.screen == Screen::Compose => self.attach(window, cx),
+            "k" if ctrl && !m.shift && self.screen == Screen::Compose && !self.locked() => {
+                self.screen(Screen::Tools, window, cx);
+            }
+            "v" if ctrl && !m.shift && editor_focused && self.screen == Screen::Compose => {
+                self.paste(window, cx)
+            }
+            "c" if ctrl && !m.shift && editor_focused && self.screen == Screen::Compose => {
+                let has_selection = self
+                    .editor
+                    .update(cx, |input, cx| input.selected_text_range(true, window, cx))
+                    .is_some_and(|selection| !selection.range.is_empty());
+                if has_selection || self.conflict {
+                    return; // Let the input do ordinary selected-text copy.
+                }
+                if !self.locked() {
+                    self.message = None;
+                    self.screen(Screen::Reset, window, cx);
+                }
+            }
+            _ => return,
+        }
+        cx.stop_propagation();
+    }
+}
