@@ -1,0 +1,300 @@
+#!/usr/bin/env bash
+# Prerequisites only (safe, no display/UI): scripts/smoke-gui --check
+# After coordinating GUI tests: hc run --bg 'scripts/smoke-gui --run'
+# Optional binary: scripts/smoke-gui --run /absolute/path/to/quickpost-ui
+# Never builds Cargo. Keeps isolated state/logs/PNGs in /tmp/quickpost-smoke.*.
+# Full coverage needs sibling quickpost CLI: text/paste/post; PNG-path import;
+# Esc/reopen persistence; CLI-set future schedule + UI restart + scheduled receipt.
+# Tests X11, not Wayland or hardware rendering. Requires Mesa lavapipe support.
+set -euo pipefail
+root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$root"
+if [[ ${1:-} != --inside ]]; then
+  case ${1:---check} in
+    --check|--run) ;;
+    *) echo "Usage: scripts/smoke-gui [--check | --run [UI_BINARY]]" >&2; exit 2 ;;
+  esac
+  if [[ $# == 0 ]]; then set -- --check; fi
+  printf -v command '%q ' "$root/scripts/smoke-gui" --inside "$@"
+  exec nix-shell --max-jobs 1 --cores 1 --expr '
+    let pkgs = import <nixpkgs> {}; base = import ./shell.nix { inherit pkgs; };
+    in base.overrideAttrs (old: {
+      nativeBuildInputs = old.nativeBuildInputs ++ (with pkgs; [
+        xorg-server xauth xdotool xclip nodejs python3 mesa imagemagick
+      ]);
+      QUICKPOST_SMOKE_MESA = "${pkgs.mesa}";
+    })
+  ' --run "$command"
+fi
+shift
+exec python3 - "$root" "$@" <<'PY'
+import datetime
+import glob
+import json
+import os
+from pathlib import Path
+import secrets
+import shutil
+import subprocess as sp
+import sys
+import tempfile
+import time
+
+root = Path(sys.argv[1])
+mode = sys.argv[2] if len(sys.argv) > 2 else '--check'
+if mode not in ('--check', '--run') or len(sys.argv) > 4:
+    sys.exit('Usage: scripts/smoke-gui [--check | --run [UI_BINARY]]')
+binary = Path(sys.argv[3] if len(sys.argv) > 3 else root / 'target/debug/quickpost-ui').resolve()
+for name in ('Xvfb', 'xauth', 'xdotool', 'xclip', 'node', 'magick'):
+    executable = shutil.which(name)
+    if not executable:
+        sys.exit(f'Missing prerequisite: {name}')
+    print(f'{name}: {executable}', flush=True)
+icds = glob.glob(os.environ['QUICKPOST_SMOKE_MESA'] + '/share/vulkan/icd.d/*lvp*.json')
+if not icds:
+    sys.exit('Mesa lavapipe ICD missing; software Vulkan smoke unsupported on this nixpkgs/system')
+icd = Path(icds[0])
+info = json.loads(icd.read_text())
+library = Path(info['ICD']['library_path'])
+if library.is_absolute() and not library.is_file():
+    sys.exit(f'Lavapipe library missing: {library}')
+for path in (root / 'examples/local-publisher/quickpost.json', root / 'examples/local-publisher/index.mjs', root / 'sdk/js/index.mjs'):
+    if not path.is_file():
+        sys.exit(f'Missing external example/SDK: {path}')
+print(f'Software Vulkan ICD: {icd}', flush=True)
+print(f'UI binary: {binary} ({"available" if binary.is_file() else "not built yet"})', flush=True)
+if mode == '--check':
+    print('Prerequisites OK; no X server or UI started. Coordinate before --run.')
+    sys.exit(0)
+if not binary.is_file() or not os.access(binary, os.X_OK):
+    sys.exit('UI binary missing/not executable; ask the build owner. This script never compiles.')
+
+# nix-shell's TMPDIR is deleted on exit; use /tmp explicitly for review artifacts.
+work = Path(tempfile.mkdtemp(prefix='quickpost-smoke.', dir='/tmp'))
+print(f'Artifacts (retained): {work}', flush=True)
+# An allowlist deliberately drops credentials, human display/clipboard sockets,
+# DBus, proxies, NODE_OPTIONS, and all other user environment settings.
+env = {k: os.environ[k] for k in ('PATH', 'LD_LIBRARY_PATH', 'FONTCONFIG_FILE', 'FONTCONFIG_PATH') if k in os.environ}
+env.update(HOME=str(work / 'home'), XDG_RUNTIME_DIR=str(work / 'runtime'),
+           XDG_CONFIG_HOME=str(work / 'config'), XDG_CACHE_HOME=str(work / 'cache'),
+           XDG_STATE_HOME=str(work / 'state'), QUICKPOST_HOME=str(work / 'quickpost'),
+           QUICKPOST_REDUCED_MOTION='1', LIBGL_ALWAYS_SOFTWARE='1',
+           VK_ICD_FILENAMES=str(icd), VK_DRIVER_FILES=str(icd),
+           LANG='C.UTF-8', LC_ALL='C.UTF-8', XAUTHORITY=str(work / 'Xauthority'))
+for key in ('HOME', 'XDG_RUNTIME_DIR', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'XDG_STATE_HOME', 'QUICKPOST_HOME'):
+    Path(env[key]).mkdir(mode=0o700)
+qp = Path(env['QUICKPOST_HOME'])
+provider = (root / 'examples/local-publisher').resolve()
+state_path = qp / 'state/state.json'
+cli = binary.with_name('quickpost')
+children = []
+logs = []
+def spawn(argv, name, **kwargs):
+    log = open(work / name, 'wb')
+    logs.append(log)
+    child = sp.Popen(argv, env=env, stdout=log, stderr=sp.STDOUT, **kwargs)
+    children.append(child)
+    return child
+
+def command(*args):
+    return sp.run(args, env=env, check=True, capture_output=True, text=True, timeout=5).stdout.strip()
+
+def clipboard_ready(expected):
+    # xclip may not own the selection yet on the first probe. Treat a missing
+    # selection or slow response as not-ready, not as a fatal command failure.
+    try:
+        result = sp.run(['xclip', '-selection', 'clipboard', '-out'], env=env,
+                        check=False, capture_output=True, text=True, timeout=2)
+    except sp.TimeoutExpired:
+        return False
+    return result.returncode == 0 and result.stdout == expected
+
+def until(label, predicate, timeout=20):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        value = predicate()
+        if value:
+            return value
+        time.sleep(0.1)
+    raise RuntimeError(f'Timeout: {label}; inspect {work}')
+
+def state():
+    return json.loads(state_path.read_text())
+
+try:
+    # Prefer the public CLI; none of these commands invokes a provider or UI.
+    if cli.is_file() and os.access(cli, os.X_OK):
+        for args in [('module', 'link', str(provider)), ('module', 'unlink', 'zernio'),
+                     ('target', 'select', 'local-publisher:x:default')]:
+            output = command(str(cli), '--json', *args)
+            with open(work / 'cli-seed.log', 'a') as log:
+                log.write(f'{args!r}\n{output}\n')
+        print('Seeded isolated provider/target through sibling quickpost CLI', flush=True)
+    else:
+        print('Sibling quickpost CLI unavailable; using explicit fixture JSON', flush=True)
+        (qp / 'config').mkdir(mode=0o700)
+        (qp / 'state').mkdir(mode=0o700)
+        (qp / 'config/modules.json').write_text(json.dumps({'version': 1, 'links': [
+            {'id': 'local-publisher', 'path': str(provider)}]}))
+        state_path.write_text(json.dumps({'draft': {'revision': 0, 'publisher': 'local-publisher',
+            'target': {'platformId': 'x', 'accountId': 'default'}, 'text': '', 'media': []},
+            'last_receipt': None, 'unresolved_revision': None}))
+    # -displayfd atomically chooses a fresh server; no human display is reused.
+    # Authentication cookie + disabled TCP avoid an unauthenticated X server.
+    auth = Path(env['XAUTHORITY'])
+    auth.touch(mode=0o600)
+    cookie = secrets.token_hex(16)
+    # The authority file is the server's cookie database; its display number
+    # need not match the later -displayfd allocation.
+    command('xauth', '-f', str(auth), 'add', ':0', '.', cookie)
+    display_file = open(work / 'display', 'wb')
+    logs.append(display_file)
+    xvfb = spawn(['Xvfb', '-displayfd', str(display_file.fileno()), '-screen', '0', '1024x768x24',
+                  '-nolisten', 'tcp', '-auth', str(auth)], 'xvfb.log', pass_fds=(display_file.fileno(),))
+    def display_number():
+        if xvfb.poll() is not None:
+            raise RuntimeError('Xvfb exited; see xvfb.log')
+        return (work / 'display').read_text().strip()
+    number = until('private Xvfb display allocation', display_number)
+    env['DISPLAY'] = ':' + number
+    command('xauth', '-f', str(auth), 'add', env['DISPLAY'], '.', cookie)
+    ui = spawn([str(binary)], 'ui.log', cwd=str(root))
+    def window():
+        if ui.poll() is not None:
+            raise RuntimeError('UI exited before opening window; inspect ui.log (Vulkan/X11 support)')
+        result = sp.run(['xdotool', 'search', '--onlyvisible', '--name', '^Quickpost$'], env=env,
+                        capture_output=True, text=True, timeout=5)
+        ids = result.stdout.split()
+        return ids[0] if ids else None
+    win = until('Quickpost window', window, 45)
+    command('xdotool', 'windowfocus', '--sync', win)
+    prefix, pasted = 'Quickpost isolated smoke ', 'clipboard payload'
+    expected = prefix + pasted
+    command('xdotool', 'type', '--clearmodifiers', '--delay', '35', '--', prefix)
+    until('typed draft persisted', lambda: state()['draft']['text'] == prefix)
+    clip = spawn(['xclip', '-selection', 'clipboard', '-in', '-quiet'], 'clipboard.log', stdin=sp.PIPE)
+    clip.stdin.write(pasted.encode())
+    clip.stdin.close()
+    until('private clipboard ready', lambda: clipboard_ready(pasted))
+    command('xdotool', 'key', '--clearmodifiers', 'ctrl+v')
+    until('typed + pasted draft persisted', lambda: state()['draft']['text'] == expected)
+    shutil.copyfile(state_path, work / 'draft-before-send.json')
+    print('PASS: real typing + isolated clipboard paste persisted', flush=True)
+    command('magick', 'import', '-silent', '-window', win, str(work / 'composer.png'))
+    command('xdotool', 'key', '--clearmodifiers', 'ctrl+Return')
+    def receipt():
+        saved = state()
+        result = saved.get('last_receipt') or {}
+        if result.get('status') != 'published':
+            return False
+        assert result.get('reference', '').startswith('local-x-default-'), result
+        assert result.get('url', '').startswith('https://example.invalid/x/'), result
+        assert saved['draft']['text'] == '' and saved['draft']['media'] == [], saved
+        assert saved.get('unresolved_revision') is None, saved
+        return result
+    result = until('published external-example receipt and cleared draft', receipt)
+    (work / 'receipt.json').write_text(json.dumps(result, indent=2))
+    # The reduced-motion receipt lasts two seconds; allow a redraw before capture.
+    time.sleep(0.25)
+    command('magick', 'import', '-silent', '-window', win, str(work / 'receipt.png'))
+    until('receipt auto-close', lambda: ui.poll() is not None, 12)
+    if ui.returncode != 0:
+        raise RuntimeError(f'UI exited {ui.returncode}; inspect ui.log')
+    print('PASS: Ctrl+Enter, local-example receipt, cleared draft, automatic clean exit', flush=True)
+    print('Receipt verified in persisted state; visual appearance is not asserted.')
+
+    # A second draft covers PNG-path paste, managed media, hide/reopen, and
+    # scheduling through the public CLI while the UI is stopped (no stale edit).
+    if not cli.is_file():
+        raise RuntimeError('Extended schedule smoke needs sibling quickpost CLI; never builds it')
+    ui = spawn([str(binary)], 'ui-image.log', cwd=str(root))
+    win = until('image-test composer window', window, 45)
+    command('xdotool', 'windowfocus', '--sync', win)
+    image_text = 'Scheduled isolated image smoke'
+    command('xdotool', 'type', '--clearmodifiers', '--delay', '35', '--', image_text)
+    until('image-test text persisted', lambda: state()['draft']['text'] == image_text)
+    fixture = work / 'fixture.png'
+    command('magick', '-size', '64x48', 'xc:#6b9b75', str(fixture))
+    clip.terminate()
+    clip.wait(timeout=5)
+    clip = spawn(['xclip', '-selection', 'clipboard', '-in', '-quiet'], 'clipboard-image.log', stdin=sp.PIPE)
+    clip.stdin.write(str(fixture).encode())
+    clip.stdin.close()
+    until('PNG-path clipboard ready', lambda: clipboard_ready(str(fixture)))
+    command('xdotool', 'key', '--clearmodifiers', 'ctrl+v')
+    def imported():
+        draft = state()['draft']
+        if len(draft['media']) != 1:
+            return False
+        media = draft['media'][0]
+        path = Path(media['path']).resolve()
+        assert path.parent == (qp / 'state/media').resolve() and path.is_file(), media
+        assert path != fixture and media['mime'] == 'image/png', media
+        assert draft['text'] == image_text, draft
+        return draft
+    image_draft = until('PNG path imported into managed media', imported)
+    # Allow asynchronous thumbnail decoding before the review capture.
+    time.sleep(0.5)
+    command('magick', 'import', '-silent', '-window', win, str(work / 'composer-thumbnail.png'))
+    command('xdotool', 'key', '--clearmodifiers', 'Escape')
+    until('Esc hides composer', lambda: ui.poll() is not None, 12)
+    assert ui.returncode == 0, ui.returncode
+    assert state()['draft'] == image_draft, state()
+    ui = spawn([str(binary)], 'ui-reopened.log', cwd=str(root))
+    win = until('reopened composer window', window, 45)
+    command('xdotool', 'windowfocus', '--sync', win)
+    assert state()['draft'] == image_draft, state()
+    time.sleep(0.5)
+    command('magick', 'import', '-silent', '-window', win, str(work / 'composer-reopened.png'))
+    command('xdotool', 'key', '--clearmodifiers', 'Escape')
+    until('second Esc hides composer', lambda: ui.poll() is not None, 12)
+    assert ui.returncode == 0, ui.returncode
+    print('PASS: PNG-path paste imported managed image; Esc + reopen retained draft/media', flush=True)
+
+    at = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=1)).isoformat(timespec='seconds')
+    output = command(str(cli), '--json', 'draft', 'set', '--schedule', at)
+    (work / 'cli-schedule.json').write_text(output)
+    scheduled_draft = state()['draft']
+    assert scheduled_draft['schedule']['at'] == at, scheduled_draft
+    assert scheduled_draft['text'] == image_text and scheduled_draft['media'] == image_draft['media'], scheduled_draft
+    shutil.copyfile(state_path, work / 'draft-before-schedule.json')
+    ui = spawn([str(binary)], 'ui-scheduled.log', cwd=str(root))
+    win = until('scheduled composer after restart', window, 45)
+    command('xdotool', 'windowfocus', '--sync', win)
+    assert state()['draft'] == scheduled_draft, state()
+    time.sleep(0.5)
+    command('magick', 'import', '-silent', '-window', win, str(work / 'composer-scheduled.png'))
+    command('xdotool', 'key', '--clearmodifiers', 'ctrl+Return')
+    def scheduled_receipt():
+        saved = state()
+        result = saved.get('last_receipt') or {}
+        if result.get('status') != 'scheduled':
+            return False
+        assert result.get('reference', '').startswith('local-x-default-'), result
+        assert result.get('at') == at, result
+        assert saved['draft']['text'] == '' and saved['draft']['media'] == [], saved
+        assert saved['draft'].get('schedule') is None and saved.get('unresolved_revision') is None, saved
+        return result
+    result = until('scheduled external-example receipt', scheduled_receipt)
+    (work / 'scheduled-receipt.json').write_text(json.dumps(result, indent=2))
+    time.sleep(0.25)
+    command('magick', 'import', '-silent', '-window', win, str(work / 'receipt-scheduled.png'))
+    until('scheduled receipt auto-close', lambda: ui.poll() is not None, 12)
+    assert ui.returncode == 0, ui.returncode
+    print('PASS: CLI-set future schedule survived UI restart; scheduled receipt, cleared draft, clean auto-close', flush=True)
+except Exception as error:
+    print(f'FAIL: {error}', file=sys.stderr)
+    sys.exit(1)
+finally:
+    for child in reversed(children):
+        if child.poll() is None:
+            child.terminate()
+    for child in reversed(children):
+        try:
+            child.wait(timeout=5)
+        except sp.TimeoutExpired:
+            child.kill()
+            child.wait()
+    for log in logs:
+        log.close()
+PY

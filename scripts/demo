@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Run a disposable, offline demo. No real credentials, destinations or drafts.
+set -euo pipefail
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+cd "$root"
+case ${1:-} in
+  --headless) headless=1 ;;
+  '') headless=0 ;;
+  *) echo 'Usage: scripts/demo [--headless]' >&2; exit 2 ;;
+esac
+if ! command -v cargo >/dev/null || [[ -z ${IN_NIX_SHELL:-} && -e /etc/NIXOS ]]; then
+  if [[ ${QUICKPOST_DEMO_DEV_SHELL:-} == 1 ]]; then echo 'Cargo is required.' >&2; exit 1; fi
+  command -v nix-shell >/dev/null || { echo 'Install Rust (cargo) or Nix to build Quickpost.' >&2; exit 1; }
+  export QUICKPOST_DEMO_DEV_SHELL=1
+  exec scripts/dev-env "$root/scripts/demo" "$@"
+fi
+command -v node >/dev/null || { echo 'Install Node.js 18+ for the local example publisher.' >&2; exit 1; }
+QUICKPOST_HOME=$(mktemp -d)
+export QUICKPOST_HOME
+trap 'rm -rf -- "$QUICKPOST_HOME"' EXIT
+unset ZERNIO_API_KEY ZERNIO_ACCOUNT_ID
+packages=(-p quickpost-cli); if (( ! headless )); then packages+=(-p quickpost-ui); fi
+cargo build --locked "${packages[@]}"
+bin=${CARGO_TARGET_DIR:-target}/debug
+qp="$bin/quickpost"
+"$qp" module unlink zernio >/dev/null
+for id in local-publisher trim-text char-count; do "$qp" module link "examples/$id" >/dev/null; done
+"$qp" target select local-publisher:x:default >/dev/null
+if (( headless )); then
+  "$qp" draft set --text '  An offline test post.  ' >/dev/null
+  "$qp" transform trim-text --apply >/dev/null
+  "$qp" status char-count --json
+  "$qp" draft save --json
+  "$qp" post --json
+else
+  # Launch directly: never focus another user's or a live-configured popup.
+  "$bin/quickpost-ui"
+fi

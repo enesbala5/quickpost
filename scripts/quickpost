@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Run the built CLI from this checkout, including from a Hyprland binding.
+# On NixOS the dev shell supplies GPUI's dynamically loaded Wayland/Vulkan libs.
+set -euo pipefail
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+bin=${QUICKPOST_BIN_DIR:-$root/target/debug}
+if [[ ! -x $bin/quickpost ]]; then
+  echo "Build first: $root/scripts/dev-env cargo build --locked --workspace" >&2
+  exit 1
+fi
+if [[ -e /etc/NIXOS && ${QUICKPOST_LAUNCH_ENV:-} != 1 ]]; then
+  export QUICKPOST_LAUNCH_ENV=1
+  # dev-env runs in the repo; restore caller cwd for relative media/module paths.
+  exec "$root/scripts/dev-env" bash -c 'cd -- "$1"; shift; exec "$@"' bash "$PWD" "$root/scripts/quickpost" "$@"
+fi
+export PATH="$bin:$PATH"
+exec "$bin/quickpost" "$@"

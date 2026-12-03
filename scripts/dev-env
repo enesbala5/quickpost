@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Enter the shell, run a command, or check tools/native libraries (no Cargo build).
+set -euo pipefail
+root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$root"
+if [[ ${1:-} == --check ]]; then
+  exec nix-shell "$root/shell.nix" --max-jobs 1 --cores 1 --run '
+    set -eu
+    cargo --version
+    rustc --version
+    cargo fmt --version
+    gcc --version | head -n 1
+    pkg-config --version
+    clang --version | head -n 1
+    for lib in alsa fontconfig freetype2 xkbcommon xcb x11 xcursor xi xrandr xrender xfixes wayland-client vulkan gl openssl zlib libzstd; do
+      printf "%s: " "$lib"
+      pkg-config --modversion "$lib"
+    done
+    test -f "$LIBCLANG_PATH/libclang.so"
+    test -f "$FONTCONFIG_FILE"
+    printf "libclang: %s\nfontconfig: %s\ncargo jobs: %s\n" "$LIBCLANG_PATH" "$FONTCONFIG_FILE" "$CARGO_BUILD_JOBS"
+    printf "Available fonts: "
+    fc-list | wc -l
+  '
+elif [[ $# == 0 ]]; then
+  exec nix-shell "$root/shell.nix" --max-jobs 1 --cores 1
+else
+  # Quote each argument for the bash command evaluated by nix-shell.
+  printf -v command '%q ' "$@"
+  exec nix-shell "$root/shell.nix" --max-jobs 1 --cores 1 --run "$command"
+fi
