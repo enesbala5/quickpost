@@ -7,9 +7,11 @@ use gpui::{
 use gpui_component::input::Input;
 use quickpost_core::Media;
 
-use super::{ACTIVE, EDGE, INK, MUTED, PLACEHOLDER, RULE, WARNING, column, keycap, quiet, row};
+use super::{
+    ACTIVE, EDGE, INK, MUTED, PLACEHOLDER, RULE, WARNING, column, keycap, quiet, row, title,
+};
 use crate::{
-    composer::{Command, Composer, Mode, Screen},
+    composer::{Command, Composer, Screen},
     schedule,
 };
 
@@ -65,11 +67,6 @@ impl Composer {
         let targets = self.targets();
         let available = targets.iter().any(|target| target.matches(&self.draft));
         let channels = self.channels(targets, window, cx);
-        let action = match self.mode {
-            Mode::Draft => "Draft",
-            Mode::Post if scheduled.is_some() => "Schedule",
-            Mode::Post => "Post",
-        };
         let mode_label = row()
             .gap_1()
             .child(self.mode.label())
@@ -89,6 +86,7 @@ impl Composer {
                     .gap_1()
                     .min_w_0()
                     .overflow_x_scroll()
+                    .children(channels)
                     .child(
                         self.control(
                             "mode",
@@ -98,9 +96,8 @@ impl Composer {
                             cx,
                             |this, window, cx| this.cycle_mode(window, cx),
                         )
-                        .text_color(rgb(INK)),
-                    )
-                    .children(channels),
+                        .text_size(px(11.)),
+                    ),
             )
             .children(
                 self.counts()
@@ -112,39 +109,19 @@ impl Composer {
                     .flex_shrink_0()
                     .child(
                         self.control(
-                            "hide-key",
-                            row()
-                                .gap_1()
-                                .child(if self.keys { "Close keys" } else { "Hide" })
-                                .child(keycap("Esc")),
-                            false,
-                            self.keys && !self.locked() || enabled,
-                            cx,
-                            Self::escape,
-                        )
-                        .px_1(),
-                    )
-                    .child(
-                        self.control(
                             "keys-key",
                             row().gap_1().child("Shortcuts").child(keycap("F1")),
                             self.keys,
                             true,
                             cx,
-                            |this, _, cx| {
-                                this.keys = !this.keys;
-                                cx.notify();
-                            },
+                            Self::toggle_shortcuts,
                         )
-                        .px_1(),
+                        .text_size(px(11.)),
                     )
                     .child(
                         self.control(
                             "send-key",
-                            row()
-                                .gap_1p5()
-                                .child(action)
-                                .child(keycap("Ctrl ↵").text_color(rgb(INK))),
+                            "Send",
                             false,
                             enabled,
                             cx,
@@ -153,60 +130,101 @@ impl Composer {
                             },
                         )
                         .ml_1()
-                        .pl_2()
-                        .pr_1()
-                        .border_color(rgb(EDGE))
+                        .px_3()
+                        .text_size(px(13.))
                         .bg(rgba(ACTIVE))
                         .text_color(rgb(INK)),
                     ),
             );
 
-        let keys = self.keys.then(|| {
+        let body = if self.keys {
+            self.shortcuts(enabled, cx)
+        } else {
             column()
-                .gap_0p5()
-                .child(quiet(
-                    "Enter  New line · Ctrl+⇧↵  Time · Alt+←/→  Channel · Ctrl+K  Tools",
-                ))
-                .child(quiet(
-                    "Ctrl+V  Paste · Ctrl+C  Copy / reset · Tab  Move focus",
-                ))
-                .child(
-                    row()
-                        .gap_1()
-                        .child(self.control(
-                            "attach",
-                            row().gap_1p5().child("Image…").child(keycap("Ctrl O")),
-                            false,
-                            enabled,
-                            cx,
-                            Self::attach,
-                        ))
-                        .child(self.control(
-                            "tools",
-                            row().gap_1p5().child("Tools…").child(keycap("Ctrl K")),
-                            false,
-                            enabled,
-                            cx,
-                            |this, window, cx| this.screen(Screen::Tools, window, cx),
-                        )),
-                )
-        });
+                .flex_1()
+                .min_h_0()
+                .gap_1()
+                .child(editor)
+                .children(thumbs)
+                .children(schedule)
+                .when(!available, |el| {
+                    el.child(quiet(format!(
+                        "No publisher for {} · choose a configured destination",
+                        self.draft.target.platform_id
+                    )))
+                })
+        };
 
         column()
             .flex_1()
             .min_h_0()
             .gap_1()
-            .child(editor)
-            .children(thumbs)
-            .children(schedule)
-            .when(!available, |el| {
-                el.child(quiet(format!(
-                    "No publisher for {} · choose a configured destination",
-                    self.draft.target.platform_id
-                )))
-            })
-            .children(keys)
+            .child(body)
             .child(chrome)
+    }
+
+    fn shortcuts(&mut self, enabled: bool, cx: &Context<Self>) -> Div {
+        fn entry(label: &'static str, keys: &'static str) -> Div {
+            row()
+                .w_full()
+                .justify_between()
+                .gap_2()
+                .child(label)
+                .child(keycap(keys))
+        }
+
+        let attach = self.control(
+            "attach",
+            entry("Attach image…", "Ctrl O"),
+            false,
+            enabled,
+            cx,
+            Self::attach,
+        );
+        let tools = self.control(
+            "tools",
+            entry("Tools…", "Ctrl K"),
+            false,
+            enabled,
+            cx,
+            |this, window, cx| {
+                this.screen(Screen::Tools, window, cx);
+            },
+        );
+
+        column().flex_1().min_h_0().child(
+            column()
+                .id("shortcut-list")
+                .overflow_y_scroll()
+                .gap_2()
+                .child(title("Keyboard shortcuts"))
+                .child(
+                    row()
+                        .items_start()
+                        .gap_6()
+                        .text_size(px(12.))
+                        .child(
+                            column()
+                                .flex_1()
+                                .gap_1p5()
+                                .child(entry("New line", "Enter").px_1p5())
+                                .child(entry("Paste", "Ctrl V").px_1p5())
+                                .child(entry("Copy / reset", "Ctrl C").px_1p5())
+                                .child(entry("Set time", "Ctrl ⇧↵").px_1p5())
+                                .child(attach.text_color(rgb(INK))),
+                        )
+                        .child(
+                            column()
+                                .flex_1()
+                                .gap_1p5()
+                                .child(entry("Send", "Ctrl ↵").px_1p5())
+                                .child(entry("Switch channel", "Alt ← / →").px_1p5())
+                                .child(entry("Move focus", "Tab").px_1p5())
+                                .child(entry("Close shortcuts", "Esc").px_1p5())
+                                .child(tools.text_color(rgb(INK))),
+                        ),
+                ),
+        )
     }
 
     fn counts(&self) -> Option<Stateful<Div>> {

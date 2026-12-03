@@ -205,15 +205,20 @@ impl Composer {
         cx.write_to_clipboard(ClipboardItem::new_string(self.draft.text.clone()));
     }
 
+    pub fn toggle_shortcuts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.keys = !self.keys;
+        self.focus_editor(window, cx);
+        cx.notify();
+    }
+
     pub fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.locked() && self.screen != Screen::Compose {
             if !self.conflict && !self.save_failed {
                 self.message = None;
             }
             self.screen(Screen::Compose, window, cx);
-        } else if self.keys && !self.locked() {
-            self.keys = false;
-            cx.notify();
+        } else if self.screen == Screen::Compose && self.keys {
+            self.toggle_shortcuts(window, cx);
         } else {
             self.command(Command::Hide, window, cx);
         }
@@ -237,8 +242,7 @@ impl Composer {
         match key {
             "escape" if plain => self.escape(window, cx),
             "f1" if plain && self.screen == Screen::Compose && self.success.is_none() => {
-                self.keys = !self.keys;
-                cx.notify();
+                self.toggle_shortcuts(window, cx);
             }
             "enter" if ctrl && m.shift && self.screen == Screen::Compose => {
                 self.open_schedule(window, cx)

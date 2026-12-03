@@ -10,7 +10,7 @@ mod panels;
 use gpui::{
     Context, Div, FontWeight, InteractiveElement, IntoElement, ParentElement, Render, SharedString,
     Stateful, StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder, px, rgb,
-    rgba, transparent_black,
+    rgba,
 };
 
 use crate::{
@@ -28,6 +28,7 @@ pub const UI_FONT: &str = "Geist";
 pub const MONO_FONT: &str = "Geist Mono";
 /// RGBA chalk tints for hover/selection and inner rules on the translucent surface.
 const ACTIVE: u32 = 0xd2d1ca14;
+const FOCUS: u32 = 0xd2d1ca38;
 const RULE: u32 = 0xd2d1ca1a;
 const CAP: u32 = 0xd2d1ca0f;
 const WARNING: u32 = 0xd2b187;
@@ -104,13 +105,7 @@ impl Composer {
             .px_1p5()
             .py_0p5()
             .rounded(px(5.))
-            .border_1()
-            .border_color(if selected {
-                rgb(EDGE).into()
-            } else {
-                transparent_black()
-            })
-            .text_size(px(13.))
+            .text_size(px(12.))
             .font_weight(FontWeight::MEDIUM)
             .text_color(rgb(if selected { INK } else { MUTED }))
             .whitespace_nowrap()
@@ -120,7 +115,7 @@ impl Composer {
                 el.track_focus(&handle)
                     .cursor_pointer()
                     .hover(|el| el.bg(rgba(ACTIVE)).text_color(rgb(INK)))
-                    .focus(|el| el.border_color(rgb(MUTED)).text_color(rgb(INK)))
+                    .focus(|el| el.bg(rgba(FOCUS)).text_color(rgb(INK)))
                     .on_click(cx.listener(move |this, _, window, cx| clicked(this, window, cx)))
             })
             .child(label)
@@ -256,8 +251,6 @@ fn keycap(keys: &'static str) -> Div {
         .flex()
         .items_center()
         .rounded(px(3.))
-        .border_1()
-        .border_color(rgba(RULE))
         .bg(rgba(CAP))
         .font_family(MONO_FONT)
         .text_size(px(10.5))

@@ -266,7 +266,11 @@ impl Composer {
     }
 
     pub fn focus_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.editor.update(cx, |input, cx| input.focus(window, cx));
+        if self.keys {
+            self.pane_focus.focus(window);
+        } else {
+            self.editor.update(cx, |input, cx| input.focus(window, cx));
+        }
     }
 
     pub fn screen(&mut self, screen: Screen, window: &mut Window, cx: &mut Context<Self>) {
