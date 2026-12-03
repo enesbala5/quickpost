@@ -294,7 +294,7 @@ impl Composer {
     fn back(&mut self, id: &str, caption: &str, cx: &Context<Self>) -> Stateful<Div> {
         self.control(
             id,
-            caption,
+            caption.to_owned(),
             false,
             !self.locked(),
             cx,

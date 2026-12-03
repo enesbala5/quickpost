@@ -2,11 +2,12 @@
 use gpui::{
     Context, Div, InteractiveElement, ObjectFit, ParentElement, Stateful,
     StatefulInteractiveElement, Styled, StyledImage, div, img, prelude::FluentBuilder, px, rgb,
+    rgba,
 };
-use gpui_component::{input::Input, tooltip::Tooltip};
+use gpui_component::input::Input;
 use quickpost_core::Media;
 
-use super::{EDGE, MUTED, WARNING, column, quiet, row};
+use super::{ACTIVE, EDGE, INK, MUTED, RULE, WARNING, column, keycap, quiet, row};
 use crate::{
     composer::{Command, Composer, Mode, Screen},
     schedule,
@@ -15,13 +16,6 @@ use crate::{
 impl Composer {
     pub(super) fn compose(&mut self, cx: &mut Context<Self>) -> Div {
         let enabled = !self.locked() && !self.conflict;
-        let placeholder = self.draft.text.is_empty().then(|| {
-            div()
-                .text_sm()
-                .text_color(rgb(MUTED))
-                .child("Write something…")
-        });
-
         // The input owns caret movement, scrolling, selection, and platform IME.
         // Leave it writable while the clipboard worker holds a captured selection.
         let disabled = self.locked() && self.busy != Some("Reading clipboard…");
@@ -32,8 +26,8 @@ impl Composer {
                 .disabled(disabled)
                 .h_full()
                 .p_0()
-                .text_size(px(15.))
-                .line_height(px(22.)),
+                .text_size(px(15.5))
+                .line_height(px(23.)),
         );
         let media = self.draft.media.clone();
         let thumbs = (!media.is_empty()).then(|| self.thumbnails(&media, true, cx));
@@ -57,98 +51,120 @@ impl Composer {
             .target()
             .map(|choice| choice.badge())
             .unwrap_or_else(|| self.draft.target.platform_id.to_uppercase());
-        let available = self.targets().iter().any(|target| target.matches(&self.draft));
+        let available = self
+            .targets()
+            .iter()
+            .any(|target| target.matches(&self.draft));
         let action = match self.mode {
             Mode::Draft => "Draft",
             Mode::Post if scheduled.is_some() => "Schedule",
             Mode::Post => "Post",
         };
-        let mode_label = format!("{} ▾", self.mode.label());
+        let mode_label = row()
+            .gap_1()
+            .child(self.mode.label())
+            .child(div().text_color(rgb(MUTED)).child("▾"))
+            .child(keycap("⇧Tab"));
+        let channel_label = row().gap_1p5().child(channel).child(keycap("Ctrl Tab"));
         let submit_kind = self.mode.submit();
 
         let chrome = row()
             .border_t_1()
-            .border_color(rgb(EDGE))
+            .border_color(rgba(RULE))
             .pt_1p5()
             .justify_between()
-            .gap_2()
+            .gap_3()
             .child(
                 row()
                     .id("chrome-left")
                     .gap_1()
                     .min_w_0()
                     .overflow_x_scroll()
-                    .child(self.control(
-                        "mode",
-                        mode_label,
-                        true,
-                        enabled,
-                        cx,
-                        |this, window, cx| this.cycle_mode(window, cx),
-                    ))
-                    .child(quiet("·"))
+                    .child(
+                        self.control(
+                            "mode",
+                            mode_label,
+                            false,
+                            enabled,
+                            cx,
+                            |this, window, cx| this.cycle_mode(window, cx),
+                        )
+                        .text_color(rgb(INK)),
+                    )
+                    .child(div().w_px().h(px(12.)).bg(rgba(RULE)))
                     .child(
                         self.control(
                             "channel",
-                            channel,
-                            true,
+                            channel_label,
+                            false,
                             enabled,
                             cx,
                             |this, window, cx| this.screen(Screen::Targets, window, cx),
                         )
-                        .tooltip(|window, cx| {
-                            Tooltip::new("Ctrl+Tab · switch channel").build(window, cx)
-                        }),
+                        .text_color(rgb(INK)),
                     ),
+            )
+            .children(
+                self.counts()
+                    .map(|counts| counts.flex_1().min_w_0().justify_end()),
             )
             .child(
                 row()
-                    .gap_0p5()
+                    .gap_1()
                     .flex_shrink_0()
-                    .child(self.control(
-                        "send-key",
-                        format!("Ctrl ↵ {action}"),
-                        false,
-                        enabled,
-                        cx,
-                        move |this, window, cx| {
-                            this.command(Command::Submit(submit_kind), window, cx)
-                        },
-                    ))
-                    .child(quiet("·"))
-                    .child(self.control(
-                        "hide-key",
-                        "Esc",
-                        false,
-                        !self.locked() && !self.conflict,
-                        cx,
-                        |this, window, cx| this.command(Command::Hide, window, cx),
-                    )),
+                    .child(
+                        self.control(
+                            "hide-key",
+                            keycap("Esc"),
+                            false,
+                            !self.locked() && !self.conflict,
+                            cx,
+                            |this, window, cx| this.command(Command::Hide, window, cx),
+                        )
+                        .p_0(),
+                    )
+                    .child(
+                        self.control(
+                            "keys-key",
+                            keycap("F1"),
+                            self.keys,
+                            true,
+                            cx,
+                            |this, _, cx| {
+                                this.keys = !this.keys;
+                                cx.notify();
+                            },
+                        )
+                        .p_0(),
+                    )
+                    .child(
+                        self.control(
+                            "send-key",
+                            row()
+                                .gap_1p5()
+                                .child(action)
+                                .child(keycap("Ctrl ↵").text_color(rgb(INK))),
+                            false,
+                            enabled,
+                            cx,
+                            move |this, window, cx| {
+                                this.command(Command::Submit(submit_kind), window, cx)
+                            },
+                        )
+                        .ml_1()
+                        .pl_2()
+                        .pr_1()
+                        .border_color(rgb(EDGE))
+                        .bg(rgba(ACTIVE))
+                        .text_color(rgb(INK)),
+                    ),
             );
-
-        let hints = row()
-            .gap_2()
-            .flex_wrap()
-            .child(quiet("⇧Tab Mode"))
-            .child(quiet("Ctrl+Tab Channel"))
-            .child(quiet("Ctrl+⇧↵ Time"))
-            .child(self.control(
-                "keys-key",
-                if self.keys { "F1 Hide" } else { "F1 Keys" },
-                self.keys,
-                true,
-                cx,
-                |this, _, cx| {
-                    this.keys = !this.keys;
-                    cx.notify();
-                },
-            ));
 
         let keys = self.keys.then(|| {
             column()
                 .gap_0p5()
                 .child(quiet(
-                    "Enter  New line · Alt+←/→  Channel · Ctrl+O  Image · Ctrl+K  Tools",
+                    "Enter  New line · Ctrl+⇧↵  Time · Alt+←/→  Channel · Ctrl+K  Tools",
                 ))
                 .child(quiet(
                     "Ctrl+V  Paste · Ctrl+C  Copy / reset · Tab  Move focus",
@@ -158,7 +174,7 @@ impl Composer {
                         .gap_1()
                         .child(self.control(
                             "attach",
-                            "Ctrl+O Image…",
+                            row().gap_1p5().child("Image…").child(keycap("Ctrl O")),
                             false,
                             enabled,
                             cx,
@@ -166,7 +182,7 @@ impl Composer {
                         ))
                         .child(self.control(
                             "tools",
-                            "Ctrl+K Tools…",
+                            row().gap_1p5().child("Tools…").child(keycap("Ctrl K")),
                             false,
                             enabled,
                             cx,
@@ -179,20 +195,17 @@ impl Composer {
             .flex_1()
             .min_h_0()
             .gap_1()
-            .children(placeholder)
             .child(editor)
             .children(thumbs)
             .children(schedule)
-            .children(self.counts())
             .when(!available, |el| {
                 el.child(quiet(format!(
                     "No publisher for {} · choose a configured destination",
                     self.draft.target.platform_id
                 )))
             })
-            .child(chrome)
-            .child(hints)
             .children(keys)
+            .child(chrome)
     }
 
     fn counts(&self) -> Option<Stateful<Div>> {

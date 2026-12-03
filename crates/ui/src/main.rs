@@ -7,7 +7,7 @@ mod view;
 use anyhow::{Context as _, Result};
 use gpui::{
     AppContext, Application, Bounds, WindowBackgroundAppearance, WindowBounds, WindowDecorations,
-    WindowOptions, px, rgb, size,
+    WindowOptions, px, rgb, rgba, size,
 };
 use gpui_component::{Root, Theme, ThemeMode};
 use quickpost_core::App;
@@ -31,7 +31,10 @@ fn launch() -> Result<()> {
             gpui_component::init(cx);
             Theme::change(ThemeMode::Dark, None, cx);
             let theme = Theme::global_mut(cx);
-            theme.background = rgb(view::SURFACE).into();
+            theme.font_family = view::UI_FONT.into();
+            theme.mono_font_family = view::MONO_FONT.into();
+            theme.font_size = px(14.);
+            theme.background = rgba(view::SURFACE).into();
             theme.foreground = rgb(view::INK).into();
             theme.muted_foreground = rgb(view::MUTED).into();
             theme.caret = rgb(view::INK).into();

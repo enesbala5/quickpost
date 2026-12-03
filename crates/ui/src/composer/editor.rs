@@ -20,6 +20,7 @@ impl Composer {
         let editor = cx.new(|cx| {
             InputState::new(window, cx)
                 .multi_line(true)
+                .placeholder("Write something…")
                 .default_value(text.to_owned())
         });
         let change = cx.subscribe_in(&editor, window, |this, input, event, window, cx| {
