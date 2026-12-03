@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="464" height="196" viewBox="0 0 464 196" role="img" aria-labelledby="title desc">
+  <title id="title">Quickpost — ink receipts</title>
+  <desc id="desc">In a near-black composer, the text gives way to one small hand-drawn mark at the center. A check means posted; a clock and a time mean scheduled. Each holds, then disappears. The two examples alternate for this preview only.</desc>
+  <style>
+    text { font-family: system-ui, sans-serif; }
+    .hint, .caption { font: 11px ui-monospace, monospace; fill: #96958f; }
+    .caption { text-anchor: middle; }
+    .ink { fill: none; stroke: #aaa9a1; stroke-width: 3.7; stroke-linecap: round; stroke-linejoin: round; }
+    /* Still by default: render one complete, labeled receipt even without motion. */
+    @media (prefers-reduced-motion: no-preference) {
+      .editing { animation: editing 4.8s linear infinite; }
+      .posted, .scheduled { animation: receipt 9.6s linear infinite both; }
+      .scheduled, .scheduled .ink { animation-delay: 4.8s; }
+      .ink { stroke-dasharray: 1 1; animation: write 9.6s ease-out infinite both; }
+      .scheduled .hands { animation-name: hands; }
+      .send-key { animation: first 9.6s step-end infinite; }
+      .schedule-key { animation: second 9.6s step-end infinite; }
+      @keyframes editing { 0%,38% { opacity: 1; } 41%,96% { opacity: 0; } 100% { opacity: 1; } }
+      @keyframes receipt { 0%,20.5% { opacity: 0; } 21.5%,45% { opacity: 1; } 48%,100% { opacity: 0; } }
+      @keyframes write { 0%,21% { stroke-dashoffset: 1; } 24.6%,100% { stroke-dashoffset: 0; } }
+      @keyframes hands { 0%,23.4% { stroke-dashoffset: 1; } 25.6%,100% { stroke-dashoffset: 0; } }
+      @keyframes first { 0% { opacity: 1; } 50% { opacity: 0; } }
+      @keyframes second { 0% { opacity: 0; } 50% { opacity: 1; } }
+    }
+  </style>
+
+  <rect x=".5" y=".5" width="463" height="195" rx="8" fill="#111211" stroke="#30312e"/>
+  <g class="editing" opacity="0">
+    <text x="23" y="42" fill="#d2d1ca" font-size="16">The first build is out.</text>
+    <g transform="translate(23 162)" fill="none" stroke="#a5a49d" stroke-width="1.35" stroke-linejoin="round">
+      <path d="M1 1h3.5l9 12h-3.6z M12.8 1 8 6.4 M6.1 8.3 1.4 13"/>
+    </g>
+    <text x="48" y="174" class="hint schedule-key" opacity="0">Fri 09:00 UTC</text>
+    <g class="hint" text-anchor="end">
+      <text x="288" y="174" class="send-key">Ctrl ↵ Send</text>
+      <text x="288" y="174" class="schedule-key" opacity="0">Ctrl ↵ Schedule</text>
+      <text x="368" y="174">Esc Hide</text><text x="441" y="174">F1 Keys</text>
+    </g>
+  </g>
+
+  <g class="posted">
+    <path class="ink" pathLength="1" d="M217 98 C220 100 223 105 226 108 C230 104 238 93 247 85"/>
+    <text x="232" y="139" class="caption">Posted to X</text>
+  </g>
+  <g class="scheduled" opacity="0">
+    <path class="ink" pathLength="1" d="M232 83 C240 82 247 89 247 97 C248 105 241 112 233 113 C224 114 217 107 217 99 C216 90 222 84 230 83"/>
+    <path class="ink hands" pathLength="1" d="M232 90 Q231.7 94 232 98 Q235 100 239 102"/>
+    <text x="232" y="139" class="caption">Scheduled · Fri 09:00 UTC</text>
+  </g>
+</svg>
