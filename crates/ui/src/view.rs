@@ -1,5 +1,8 @@
 //! Composer frame, reusable controls, and feedback.
+mod channels;
 mod compose;
+
+pub(crate) use channels::{Assets, ChannelMotion};
 mod panels;
 
 use gpui::{
@@ -13,8 +16,8 @@ use crate::{
     receipt,
 };
 
-/// RGBA; Hyprland blurs whatever shows through (~45% opaque).
-pub const SURFACE: u32 = 0x11121173;
+/// RGBA; match Vicinae's 85% surface opacity and let Hyprland blur behind it.
+pub const SURFACE: u32 = 0x111211d9;
 pub const INK: u32 = 0xd2d1ca;
 pub const MUTED: u32 = 0x96958f;
 pub const EDGE: u32 = 0x30312e;
@@ -29,12 +32,7 @@ const WARNING: u32 = 0xd2b187;
 impl Render for Composer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // Root already paints the translucent theme background.
-        let frame = div()
-            .size_full()
-            .text_color(rgb(INK))
-            .border_1()
-            .border_color(rgb(EDGE))
-            .id("composer-frame");
+        let frame = div().size_full().text_color(rgb(INK)).id("composer-frame");
         if let Some(result) = &self.success {
             if !self.reduced {
                 window.request_animation_frame();
@@ -52,8 +50,8 @@ impl Render for Composer {
         }
 
         let content = match self.screen {
-            Screen::Compose => self.compose(cx),
-            Screen::Targets => self.target_picker(cx),
+            Screen::Compose => self.compose(window, cx),
+            Screen::Targets => self.target_picker(window, cx),
             Screen::Schedule => self.schedule_picker(cx),
             Screen::Reset => self.reset_prompt(cx),
             Screen::Tools => self.tools(cx),

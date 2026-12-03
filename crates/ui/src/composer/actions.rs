@@ -262,6 +262,13 @@ impl Composer {
 }
 
 fn close(window: &mut Window, cx: &mut App) {
+    if let Some(cli) = std::env::var_os("QUICKPOST_MANAGED_CLI") {
+        match std::process::Command::new(cli).arg("hide").output() {
+            Ok(output) if output.status.success() => return,
+            Ok(output) => eprintln!("{}", String::from_utf8_lossy(&output.stderr)),
+            Err(error) => eprintln!("quickpost-ui: could not park composer: {error}"),
+        }
+    }
     window.remove_window();
     cx.quit();
 }

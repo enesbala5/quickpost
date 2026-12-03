@@ -41,18 +41,9 @@ impl TargetChoice {
         let icon = self.destination.icon.trim();
         // Icon metadata is rendered as text, never fetched as a URI.
         if icon.is_empty() || icon.contains(['/', '\\', ':']) || icon.chars().count() > 4 {
-            self.destination.label.clone()
+            "◈".to_owned()
         } else {
             icon.to_owned()
-        }
-    }
-
-    pub fn badge(&self) -> String {
-        let icon = self.icon_label();
-        if icon == self.destination.label {
-            icon
-        } else {
-            format!("{icon} {}", self.destination.label)
         }
     }
 }
@@ -137,6 +128,7 @@ pub struct Composer {
     pub status_items: Vec<FooterItem>,
     pub status_error: Option<String>,
     pub controls: HashMap<String, FocusHandle>,
+    pub channel_motion: Option<crate::view::ChannelMotion>,
     pub pane_focus: FocusHandle,
     pub save_failed: bool,
     dirty: bool,
@@ -187,7 +179,13 @@ impl Composer {
                     .timer(Duration::from_millis(650))
                     .await;
                 if cx
-                    .update(|window, cx| weak.update(cx, |this, cx| this.poll(window, cx)))
+                    .update(|window, cx| {
+                        weak.update(cx, |this, cx| {
+                            if window.is_window_active() {
+                                this.poll(window, cx);
+                            }
+                        })
+                    })
                     .ok()
                     .and_then(Result::ok)
                     .is_none()
@@ -223,6 +221,7 @@ impl Composer {
             status_items: Vec::new(),
             status_error: None,
             controls: HashMap::new(),
+            channel_motion: None,
             pane_focus,
             save_failed: false,
             dirty: false,

@@ -1,7 +1,7 @@
 //! Temporary sheets for destinations, scheduling, reset, and modules.
 use gpui::{
     Context, Div, InteractiveElement, ParentElement, Stateful, StatefulInteractiveElement, Styled,
-    div, prelude::FluentBuilder,
+    Window, div, prelude::FluentBuilder,
 };
 use gpui_component::{Sizable, calendar::Calendar, input::Input};
 
@@ -9,45 +9,26 @@ use super::{column, quiet, row, title};
 use crate::composer::{Command, Composer, Screen, Submit};
 
 impl Composer {
-    pub(super) fn target_picker(&mut self, cx: &Context<Self>) -> Div {
+    pub(super) fn target_picker(&mut self, window: &mut Window, cx: &Context<Self>) -> Div {
         let targets = self.targets();
-        let enabled = !self.locked() && !self.conflict;
+        let empty = targets.is_empty();
+        let channels = self.channels(targets, window, cx);
         column()
             .flex_1()
             .min_h_0()
             .gap_3()
             .child(title("Destination"))
-            .when(targets.is_empty(), |body| {
+            .when(empty, |body| {
                 body.child(quiet(
                     "No configured targets. Link a publisher with quickpost module link.",
                 ))
             })
-            .child(
-                column()
+            .children(channels.map(|tabs| {
+                row()
                     .id("configured-targets")
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .items_start()
-                    .gap_1()
-                    .children(targets.into_iter().map(|choice| {
-                        let selected = choice.matches(&self.draft);
-                        let selector = choice.selector();
-                        let label = format!(
-                            "{}  ·  {} / {}",
-                            choice.badge(),
-                            choice.publisher,
-                            choice.destination.account_id
-                        );
-                        self.control(
-                            format!("picker-{selector}"),
-                            label,
-                            selected,
-                            enabled,
-                            cx,
-                            move |this, window, cx| this.select(selector.clone(), window, cx),
-                        )
-                    })),
-            )
+                    .overflow_x_scroll()
+                    .child(tabs)
+            }))
             .child(self.back("targets-back", "Esc Back", cx))
             .child(quiet(
                 "Alt+←/→  Switch destination     Tab  Browse targets     Enter  Select",

@@ -1,8 +1,8 @@
 //! Uninterrupted writing surface, thumbnails, and the footer.
 use gpui::{
     Context, Div, InteractiveElement, ObjectFit, ParentElement, Stateful,
-    StatefulInteractiveElement, Styled, StyledImage, div, img, prelude::FluentBuilder, px, rgb,
-    rgba,
+    StatefulInteractiveElement, Styled, StyledImage, Window, div, img, prelude::FluentBuilder, px,
+    rgb, rgba,
 };
 use gpui_component::input::Input;
 use quickpost_core::Media;
@@ -14,7 +14,7 @@ use crate::{
 };
 
 impl Composer {
-    pub(super) fn compose(&mut self, cx: &mut Context<Self>) -> Div {
+    pub(super) fn compose(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let enabled = !self.locked() && !self.conflict;
         // The input owns caret movement, scrolling, selection, and platform IME.
         // Leave it writable while the clipboard worker holds a captured selection.
@@ -47,14 +47,9 @@ impl Composer {
             )
         });
 
-        let channel = self
-            .target()
-            .map(|choice| choice.badge())
-            .unwrap_or_else(|| self.draft.target.platform_id.to_uppercase());
-        let available = self
-            .targets()
-            .iter()
-            .any(|target| target.matches(&self.draft));
+        let targets = self.targets();
+        let available = targets.iter().any(|target| target.matches(&self.draft));
+        let channels = self.channels(targets, window, cx);
         let action = match self.mode {
             Mode::Draft => "Draft",
             Mode::Post if scheduled.is_some() => "Schedule",
@@ -65,7 +60,6 @@ impl Composer {
             .child(self.mode.label())
             .child(div().text_color(rgb(MUTED)).child("▾"))
             .child(keycap("⇧Tab"));
-        let channel_label = row().gap_1p5().child(channel).child(keycap("Ctrl Tab"));
         let submit_kind = self.mode.submit();
 
         let chrome = row()
@@ -91,18 +85,7 @@ impl Composer {
                         )
                         .text_color(rgb(INK)),
                     )
-                    .child(div().w_px().h(px(12.)).bg(rgba(RULE)))
-                    .child(
-                        self.control(
-                            "channel",
-                            channel_label,
-                            false,
-                            enabled,
-                            cx,
-                            |this, window, cx| this.screen(Screen::Targets, window, cx),
-                        )
-                        .text_color(rgb(INK)),
-                    ),
+                    .children(channels),
             )
             .children(
                 self.counts()
