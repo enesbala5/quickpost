@@ -172,6 +172,8 @@ impl Composer {
         let active = cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active() {
                 this.poll(window, cx);
+            } else {
+                this.command(Command::Hide, window, cx);
             }
         });
         let weak = cx.weak_entity();

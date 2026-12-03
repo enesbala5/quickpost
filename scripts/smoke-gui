@@ -4,7 +4,7 @@
 # Optional binary: scripts/smoke-gui --run /absolute/path/to/quickpost-ui
 # Never builds Cargo. Keeps isolated state/logs/PNGs in /tmp/quickpost-smoke.*.
 # Full coverage needs sibling quickpost CLI: text/paste/post; PNG-path import;
-# Esc/reopen persistence; CLI-set future schedule + UI restart + scheduled receipt.
+# Esc/reopen and focus-loss persistence; CLI-set schedule + UI restart + receipt.
 # Tests X11, not Wayland or hardware rendering. Requires Mesa lavapipe support.
 set -euo pipefail
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -150,7 +150,8 @@ try:
     display_file = open(work / 'display', 'wb')
     logs.append(display_file)
     xvfb = spawn(['Xvfb', '-displayfd', str(display_file.fileno()), '-screen', '0', '1024x768x24',
-                  '-nolisten', 'tcp', '-auth', str(auth)], 'xvfb.log', pass_fds=(display_file.fileno(),))
+                  '-noreset', '-nolisten', 'tcp', '-auth', str(auth)], 'xvfb.log',
+                 pass_fds=(display_file.fileno(),))
     def display_number():
         if xvfb.poll() is not None:
             raise RuntimeError('Xvfb exited; see xvfb.log')
@@ -158,6 +159,8 @@ try:
     number = until('private Xvfb display allocation', display_number)
     env['DISPLAY'] = ':' + number
     command('xauth', '-f', str(auth), 'add', env['DISPLAY'], '.', cookie)
+    # Keep the pointer outside the centered window so focus is set explicitly.
+    command('xdotool', 'mousemove', '0', '0')
     ui = spawn([str(binary)], 'ui.log', cwd=str(root))
     def window():
         if ui.poll() is not None:
@@ -252,10 +255,17 @@ try:
     assert state()['draft'] == image_draft, state()
     time.sleep(0.5)
     command('magick', 'import', '-silent', '-window', win, str(work / 'composer-reopened.png'))
-    command('xdotool', 'key', '--clearmodifiers', 'Escape')
-    until('second Esc hides composer', lambda: ui.poll() is not None, 12)
-    assert ui.returncode == 0, ui.returncode
     print('PASS: PNG-path paste imported managed image; Esc + reopen retained draft/media', flush=True)
+    command('xdotool', 'key', '--clearmodifiers', 'End')
+    command('xdotool', 'type', '--clearmodifiers', '--', '!')
+    image_text += '!'
+    # X11 PointerRoot (1) takes focus away without a second app or window manager.
+    command('xdotool', 'windowfocus', '1')
+    until('focus loss hides composer', lambda: ui.poll() is not None, 12)
+    assert ui.returncode == 0, ui.returncode
+    assert state()['draft']['text'] == image_text, state()
+    assert state()['draft']['media'] == image_draft['media'], state()
+    print('PASS: focus loss closed the composer and retained the latest edit and media', flush=True)
 
     at = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=1)).isoformat(timespec='seconds')
     output = command(str(cli), '--json', 'draft', 'set', '--schedule', at)
