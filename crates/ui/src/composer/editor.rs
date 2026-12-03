@@ -8,7 +8,7 @@ use gpui::{
 };
 use gpui_component::input::{InputEvent, InputState};
 
-use super::{Command, Composer, Screen, Submit};
+use super::{Command, Composer, Screen};
 use crate::clipboard::{self, Content, Paste};
 
 impl Composer {
@@ -234,7 +234,27 @@ impl Composer {
                 self.open_schedule(window, cx)
             }
             "enter" if ctrl && !m.shift && self.screen == Screen::Compose => {
-                self.command(Command::Submit(Submit::Post), window, cx);
+                self.command(Command::Submit(self.mode.submit()), window, cx);
+            }
+            "tab"
+                if m.shift
+                    && !m.control
+                    && !m.alt
+                    && !m.platform
+                    && self.screen == Screen::Compose
+                    && !self.locked() =>
+            {
+                self.cycle_mode(window, cx);
+            }
+            "tab"
+                if m.control
+                    && !m.shift
+                    && !m.alt
+                    && !m.platform
+                    && matches!(self.screen, Screen::Compose | Screen::Targets)
+                    && !self.locked() =>
+            {
+                self.step_target(1, window, cx);
             }
             "left" | "right"
                 if m.alt

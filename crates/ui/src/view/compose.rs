@@ -8,34 +8,18 @@ use quickpost_core::Media;
 
 use super::{EDGE, MUTED, WARNING, column, quiet, row};
 use crate::{
-    composer::{Command, Composer, Screen, Submit},
+    composer::{Command, Composer, Mode, Screen},
     schedule,
 };
 
 impl Composer {
     pub(super) fn compose(&mut self, cx: &mut Context<Self>) -> Div {
         let enabled = !self.locked() && !self.conflict;
-        let badge = self
-            .target()
-            .map(|choice| choice.badge())
-            .unwrap_or_else(|| self.draft.target.platform_id.to_uppercase());
         let placeholder = self.draft.text.is_empty().then(|| {
-            row()
-                .gap_1()
-                .child(
-                    div()
-                        .text_sm()
-                        .text_color(rgb(MUTED))
-                        .child("Draft a post for"),
-                )
-                .child(self.control(
-                    "target-badge",
-                    badge,
-                    true,
-                    enabled,
-                    cx,
-                    |this, window, cx| this.screen(Screen::Targets, window, cx),
-                ))
+            div()
+                .text_sm()
+                .text_color(rgb(MUTED))
+                .child("Write something…")
         });
 
         // The input owns caret movement, scrolling, selection, and platform IME.
@@ -48,8 +32,8 @@ impl Composer {
                 .disabled(disabled)
                 .h_full()
                 .p_0()
-                .text_size(px(16.))
-                .line_height(px(24.)),
+                .text_size(px(15.))
+                .line_height(px(22.)),
         );
         let media = self.draft.media.clone();
         let thumbs = (!media.is_empty()).then(|| self.thumbnails(&media, true, cx));
@@ -69,76 +53,132 @@ impl Composer {
             )
         });
 
-        let targets = self.targets();
-        let available = targets.iter().any(|target| target.matches(&self.draft));
-        let strip = row()
-            .id("destination-strip")
-            .flex_1()
-            .min_w_0()
-            .overflow_x_scroll()
-            .gap_1()
-            .children(targets.into_iter().map(|choice| {
-                let selected = choice.matches(&self.draft);
-                let selector = choice.selector();
-                let label = format!(
-                    "{} · {} / {}",
-                    choice.destination.label, choice.publisher, choice.destination.account_id
-                );
-                self.control(
-                    format!("strip-{selector}"),
-                    choice.icon_label(),
-                    selected,
-                    enabled,
-                    cx,
-                    move |this, window, cx| {
-                        this.select(selector.clone(), window, cx);
-                    },
-                )
-                .tooltip(move |window, cx| Tooltip::new(label.clone()).build(window, cx))
-            }));
-        let action = if scheduled.is_some() {
-            "Schedule"
-        } else {
-            "Send"
+        let channel = self
+            .target()
+            .map(|choice| choice.badge())
+            .unwrap_or_else(|| self.draft.target.platform_id.to_uppercase());
+        let available = self.targets().iter().any(|target| target.matches(&self.draft));
+        let action = match self.mode {
+            Mode::Draft => "Draft",
+            Mode::Post if scheduled.is_some() => "Schedule",
+            Mode::Post => "Post",
         };
-        let shortcuts = row()
-            .gap_0p5()
-            .flex_shrink_0()
-            .child(self.control(
-                "send-key",
-                format!("Ctrl ↵ {action}"),
-                false,
-                enabled,
-                cx,
-                |this, window, cx| this.command(Command::Submit(Submit::Post), window, cx),
-            ))
-            .child(quiet("·"))
-            .child(self.control(
-                "hide-key",
-                "Esc Hide",
-                false,
-                !self.locked() && !self.conflict,
-                cx,
-                |this, window, cx| this.command(Command::Hide, window, cx),
-            ))
-            .child(quiet("·"))
+        let mode_label = format!("{} ▾", self.mode.label());
+        let submit_kind = self.mode.submit();
+
+        let chrome = row()
+            .border_t_1()
+            .border_color(rgb(EDGE))
+            .pt_1p5()
+            .justify_between()
+            .gap_2()
             .child(
-                self.control("keys-key", "F1 Keys", self.keys, true, cx, |this, _, cx| {
+                row()
+                    .id("chrome-left")
+                    .gap_1()
+                    .min_w_0()
+                    .overflow_x_scroll()
+                    .child(self.control(
+                        "mode",
+                        mode_label,
+                        true,
+                        enabled,
+                        cx,
+                        |this, window, cx| this.cycle_mode(window, cx),
+                    ))
+                    .child(quiet("·"))
+                    .child(
+                        self.control(
+                            "channel",
+                            channel,
+                            true,
+                            enabled,
+                            cx,
+                            |this, window, cx| this.screen(Screen::Targets, window, cx),
+                        )
+                        .tooltip(|window, cx| {
+                            Tooltip::new("Ctrl+Tab · switch channel").build(window, cx)
+                        }),
+                    ),
+            )
+            .child(
+                row()
+                    .gap_0p5()
+                    .flex_shrink_0()
+                    .child(self.control(
+                        "send-key",
+                        format!("Ctrl ↵ {action}"),
+                        false,
+                        enabled,
+                        cx,
+                        move |this, window, cx| {
+                            this.command(Command::Submit(submit_kind), window, cx)
+                        },
+                    ))
+                    .child(quiet("·"))
+                    .child(self.control(
+                        "hide-key",
+                        "Esc",
+                        false,
+                        !self.locked() && !self.conflict,
+                        cx,
+                        |this, window, cx| this.command(Command::Hide, window, cx),
+                    )),
+            );
+
+        let hints = row()
+            .gap_2()
+            .flex_wrap()
+            .child(quiet("⇧Tab Mode"))
+            .child(quiet("Ctrl+Tab Channel"))
+            .child(quiet("Ctrl+⇧↵ Time"))
+            .child(self.control(
+                "keys-key",
+                if self.keys { "F1 Hide" } else { "F1 Keys" },
+                self.keys,
+                true,
+                cx,
+                |this, _, cx| {
                     this.keys = !this.keys;
                     cx.notify();
-                }),
-            );
-        let keys = self.keys.then(|| column().gap_1().pt_1()
-            .child(quiet("Enter  New line     Ctrl+Shift+Enter  Set time     Alt+←/→  Switch destination"))
-            .child(quiet("Ctrl+V  Paste     Ctrl+C  Copy selection / prompt reset     Tab  Move focus"))
-            .child(row().gap_1()
-                .child(self.control("attach", "Ctrl+O Image…", false, enabled, cx, Self::attach))
-                .child(self.control("tools", "Ctrl+K Tools…", false, enabled, cx, |this, window, cx| this.screen(Screen::Tools, window, cx)))));
+                },
+            ));
+
+        let keys = self.keys.then(|| {
+            column()
+                .gap_0p5()
+                .child(quiet(
+                    "Enter  New line · Alt+←/→  Channel · Ctrl+O  Image · Ctrl+K  Tools",
+                ))
+                .child(quiet(
+                    "Ctrl+V  Paste · Ctrl+C  Copy / reset · Tab  Move focus",
+                ))
+                .child(
+                    row()
+                        .gap_1()
+                        .child(self.control(
+                            "attach",
+                            "Ctrl+O Image…",
+                            false,
+                            enabled,
+                            cx,
+                            Self::attach,
+                        ))
+                        .child(self.control(
+                            "tools",
+                            "Ctrl+K Tools…",
+                            false,
+                            enabled,
+                            cx,
+                            |this, window, cx| this.screen(Screen::Tools, window, cx),
+                        )),
+                )
+        });
 
         column()
             .flex_1()
             .min_h_0()
-            .gap_2()
+            .gap_1()
             .children(placeholder)
             .child(editor)
             .children(thumbs)
@@ -150,16 +190,8 @@ impl Composer {
                     self.draft.target.platform_id
                 )))
             })
-            .child(
-                row()
-                    .border_t_1()
-                    .border_color(rgb(EDGE))
-                    .pt_2()
-                    .justify_between()
-                    .gap_2()
-                    .child(strip)
-                    .child(shortcuts),
-            )
+            .child(chrome)
+            .child(hints)
             .children(keys)
     }
 
@@ -221,7 +253,7 @@ impl Composer {
             .children(media.iter().enumerate().map(|(index, image)| {
                 let mut tile = column()
                     .flex_shrink_0()
-                    .w(px(84.))
+                    .w(px(64.))
                     .items_center()
                     .gap_0p5()
                     .child(
@@ -230,7 +262,7 @@ impl Composer {
                             .items_center()
                             .justify_center()
                             .w_full()
-                            .h(px(62.))
+                            .h(px(44.))
                             .border_1()
                             .border_color(rgb(EDGE))
                             .overflow_hidden()

@@ -46,7 +46,7 @@ fn launch() -> Result<()> {
             theme.popover = rgb(0x262824).into();
             theme.popover_foreground = rgb(view::INK).into();
 
-            let bounds = Bounds::centered(None, size(px(540.), px(420.)), cx);
+            let bounds = Bounds::centered(None, size(px(540.), px(200.)), cx);
             let result = cx.open_window(
                 WindowOptions {
                     app_id: Some("quickpost".into()),

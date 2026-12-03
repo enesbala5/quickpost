@@ -68,6 +68,36 @@ pub enum Screen {
     Preview,
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub enum Mode {
+    Draft,
+    #[default]
+    Post,
+}
+
+impl Mode {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Draft => "Draft",
+            Self::Post => "Post",
+        }
+    }
+
+    pub fn cycle(self) -> Self {
+        match self {
+            Self::Draft => Self::Post,
+            Self::Post => Self::Draft,
+        }
+    }
+
+    pub fn submit(self) -> Submit {
+        match self {
+            Self::Draft => Submit::Draft,
+            Self::Post => Submit::Post,
+        }
+    }
+}
+
 pub struct Success {
     pub label: String,
     pub scheduled: bool,
@@ -94,6 +124,7 @@ pub struct Composer {
     pub time: Entity<InputState>,
     pub calendar: Entity<CalendarState>,
     pub screen: Screen,
+    pub mode: Mode,
     pub keys: bool,
     pub modules: Vec<Manifest>,
     pub message: Option<String>,
@@ -179,6 +210,7 @@ impl Composer {
             time,
             calendar,
             screen: Screen::Compose,
+            mode: Mode::Post,
             keys: false,
             modules,
             message,
@@ -243,5 +275,14 @@ impl Composer {
 
     pub fn locked(&self) -> bool {
         self.busy.is_some() || self.next.is_some() || self.success.is_some()
+    }
+
+    pub fn cycle_mode(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.locked() || self.conflict || self.screen != Screen::Compose {
+            return;
+        }
+        self.mode = self.mode.cycle();
+        self.focus_editor(window, cx);
+        cx.notify();
     }
 }
