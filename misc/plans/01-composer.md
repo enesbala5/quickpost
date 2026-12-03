@@ -4,7 +4,7 @@
 
 ## What ships
 
-`Super+T` opens a focused, bottom-centered `540×200` GPUI composer on Hyprland. Type, paste a screenshot, paste an existing local image path or attach an image; the composer renders the image, not its filename. The CLI can open and prefill the same popup or explicitly submit without a GUI. Publish now or schedule through one connected X account. A scheduled post does not need Quickpost to stay open. No feed, calendar, account setup UI, marketplace or custom backend.
+`Super+T` opens a focused, bottom-centered `520×200` GPUI composer on Hyprland. Type, paste a screenshot, paste an existing local image path or attach an image; the composer renders the image, not its filename. The CLI can open and prefill the same popup or explicitly submit without a GUI. Publish now or schedule through one connected X account. A scheduled post does not need Quickpost to stay open. No feed, calendar, account setup UI, marketplace or custom backend.
 
 One local draft survives `Esc`, restart and provider failure, including its images, selected target and intended schedule. Keep app-owned attachment copies so clipboard content or an original file going away doesn't break the draft. Clear only on confirmed success or explicit reset; reset never deletes the user's original files. An example transform and an extensible footer count are enough for v0.1; no built-in AI service required.
 
