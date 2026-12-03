@@ -180,6 +180,12 @@ try:
     until('typed + pasted draft persisted', lambda: state()['draft']['text'] == expected)
     shutil.copyfile(state_path, work / 'draft-before-send.json')
     print('PASS: real typing + isolated clipboard paste persisted', flush=True)
+    for platform in ('threads', 'x'):
+        command('xdotool', 'key', '--clearmodifiers', 'ctrl+Tab')
+        until(f'{platform} channel selected', lambda: state()['draft']['target']['platformId'] == platform)
+        assert state()['draft']['text'] == expected, state()
+        command('magick', 'import', '-silent', '-window', win, str(work / f'channel-{platform}.png'))
+    print('PASS: icon tabs switch destinations without changing text', flush=True)
     command('magick', 'import', '-silent', '-window', win, str(work / 'composer.png'))
     command('xdotool', 'key', '--clearmodifiers', 'ctrl+Return')
     def receipt():

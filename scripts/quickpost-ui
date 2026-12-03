@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Enter the graphics runtime only when a new composer process is needed.
+set -euo pipefail
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+bin=${QUICKPOST_BIN_DIR:-$root/target/debug}
+if [[ -e /etc/NIXOS && ${QUICKPOST_LAUNCH_ENV:-} != 1 ]]; then
+  exec "$root/scripts/dev-env" "$bin/quickpost-ui" "$@"
+fi
+exec "$bin/quickpost-ui" "$@"

@@ -8,7 +8,9 @@ if [[ ! -x $bin/quickpost ]]; then
   echo "Build first: $root/scripts/dev-env cargo build --locked --workspace" >&2
   exit 1
 fi
-if [[ -e /etc/NIXOS && ${QUICKPOST_LAUNCH_ENV:-} != 1 ]]; then
+export QUICKPOST_UI_LAUNCHER="$root/scripts/quickpost-ui"
+# A warm toggle only talks to Hyprland; do not evaluate nix-shell per keystroke.
+if [[ ${1:-} != toggle && -e /etc/NIXOS && ${QUICKPOST_LAUNCH_ENV:-} != 1 ]]; then
   export QUICKPOST_LAUNCH_ENV=1
   # dev-env runs in the repo; restore caller cwd for relative media/module paths.
   exec "$root/scripts/dev-env" bash -c 'cd -- "$1"; shift; exec "$@"' bash "$PWD" "$root/scripts/quickpost" "$@"
