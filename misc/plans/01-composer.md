@@ -4,7 +4,7 @@
 
 ## What ships
 
-`Super+T` opens a focused, bottom-centered `520×200` GPUI composer on Hyprland. Type, paste a screenshot, paste an existing local image path or attach an image; the composer renders the image, not its filename. The CLI can open and prefill the same popup or explicitly submit without a GUI. Publish now or schedule through one connected X account. A scheduled post does not need Quickpost to stay open. No feed, calendar, account setup UI, marketplace or custom backend.
+`Super+Shift+T` toggles a single bottom-centered `520×200` GPUI composer on Hyprland. It is pinned and focused when shown, and stays loaded when hidden. Type, paste a screenshot, paste an existing local image path or attach an image; the composer renders the image, not its filename. The CLI can open and prefill the same popup or explicitly submit without a GUI. Publish now or schedule through one connected X account. A scheduled post does not need Quickpost to stay open. No feed, calendar, account setup UI, marketplace or custom backend.
 
 One local draft survives `Esc`, restart and provider failure, including its images, selected target and intended schedule. Keep app-owned attachment copies so clipboard content or an original file going away doesn't break the draft. Clear only on confirmed success or explicit reset; reset never deletes the user's original files. An example transform and an extensible footer count are enough for v0.1; no built-in AI service required.
 
@@ -56,7 +56,7 @@ interface PostInput {
 
 ## Keyboard and CLI
 
-Keep the footer to mode, active channel, and a quiet always-visible hint line: **Ctrl ↵ Post · Esc · ⇧Tab Mode · Ctrl+Tab Channel**. Change Post to Schedule when a time is set, or Draft when mode is Draft. `F1` expands the full keymap in place; picker/reset states show their own hints. No hover-only shortcuts. Proposed bindings:
+Use a rounded, icon-only channel strip with a sliding active pill and destination labels on hover. Keep the other footer hints quiet: **Ctrl ↵ Post · Esc · ⇧Tab Mode · Ctrl+Tab Channel**. Change Post to Schedule when a time is set, or Draft when mode is Draft. `F1` expands the full keymap in place; picker/reset states show their own hints. No hover-only shortcuts. Proposed bindings:
 
 | Action | Behavior |
 | --- | --- |
