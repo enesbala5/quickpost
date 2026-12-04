@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "id": "example-trim",
+  "type": "transform",
+  "command": [
+    "node",
+    "index.mjs"
+  ]
+}

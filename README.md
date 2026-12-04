@@ -38,7 +38,7 @@ Errors, pending acceptance, and uncertain outcomes are not successes. The draft 
 
 ## Extend it
 
-A **publisher** is a module; a **destination** is a platform/account advertised by that publisher. The default is `zernio:x:default`. Linked modules are **trusted local executables** with access to your files and process environment. No project-local auto-discovery, sandbox, or marketplace. Link only code you trust.
+A **publisher** is a module; a **destination** is a platform/account advertised by that publisher. The default is `zernio:x:default`. Linked modules are **trusted local executables** with access to your files and process environment. Catalog discovery never links or runs a module. There is no sandbox. Link only code you trust.
 
 ```sh
 quickpost module link ./examples/local-publisher
@@ -52,21 +52,23 @@ quickpost transform trim-text           # preview; pass --apply to commit
 - [Transform](examples/trim-text/) and [status](examples/char-count/) modules can propose text/media replacements or contribute footer items. An AI rewrite belongs in a transform, not the editor or publisher.
 - `quickpost --skill` is the installed agent manual: commands, side effects, JSON results, error exits and safe retry behavior. `--help` works for each command group.
 
+Start with the [standalone adapter template](templates/adapter/). See [marketplace discovery](apps/web/README.md) for publication, naming and exporting the standalone repositories.
+
 ## Repository and verification
 
 | Path | Responsibility |
 | --- | --- |
 | `crates/core/` | Shared data types, revision-checked draft journal, attachment storage, module registry and submission service. |
-| `crates/cli/` | Command groups, agent manual, Hyprland launch/focus. No GUI dependency. |
-| `crates/ui/` | Native GPUI editor, keyboard interaction, attachments, schedule picker and receipt animation. |
-| `providers/zernio/` | Bundled, removable publisher. No Zernio network logic in UI or core. |
+| `apps/cli/` | Command groups, agent manual, Hyprland launch/focus. No GUI dependency. |
+| `apps/desktop/` | Native GPUI editor, keyboard interaction, attachments, schedule picker and receipt animation. |
+| `adapters/zernio/` | Bundled, removable publisher. No Zernio network logic in UI or core. |
 | `sdk/js/`, `examples/` | How to author/test a module without rebuilding Quickpost. |
 
 Drafts and media use `$XDG_STATE_HOME/quickpost`; module links use `$XDG_CONFIG_HOME/quickpost` (standard home-directory fallbacks). `QUICKPOST_HOME` isolates both for automation. Run tests against fixtures, not a live account:
 
 ```sh
 scripts/dev-env cargo test --locked --workspace
-node --test providers/zernio/index.test.mjs sdk/js/index.test.mjs
+node --test adapters/zernio/index.test.mjs templates/adapter/index.test.mjs sdk/js/index.test.mjs
 scripts/demo --headless
 scripts/smoke-gui --run   # NixOS: exercise the built popup on a private Xvfb display
 ```
