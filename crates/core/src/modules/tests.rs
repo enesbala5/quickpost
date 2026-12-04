@@ -88,6 +88,7 @@ fn managed_builtin_upgrade_repair_and_external_links() {
             version: 1,
             links: vec![Link {
                 id: "zernio".into(),
+                env_file: None,
                 path: fs::canonicalize(&legacy).unwrap(),
             }],
         })
@@ -107,6 +108,7 @@ fn managed_builtin_upgrade_repair_and_external_links() {
             version: 1,
             links: vec![Link {
                 id: "zernio".into(),
+                env_file: None,
                 path: fs::canonicalize(&old_version).unwrap(),
             }],
         })
@@ -360,6 +362,7 @@ fn runner_literal_arguments_cwd_and_eof() {
         &command,
         b"request bytes",
         Duration::from_secs(2),
+        None,
     )
     .unwrap();
     assert_eq!(result, b"literal; $(false)");
@@ -380,13 +383,14 @@ fn runner_bounds_runtime_output_and_duplex_io() {
             temp.path(),
             &shell("sleep 10"),
             b"x",
-            Duration::from_millis(80)
+            Duration::from_millis(80),
+            None,
         )
         .is_err()
     );
     assert!(start.elapsed() < Duration::from_secs(2));
     assert!(
-        run(temp.path(), &shell("yes x"), b"x", Duration::from_secs(2))
+        run(temp.path(), &shell("yes x"), b"x", Duration::from_secs(2), None)
             .unwrap_err()
             .to_string()
             .contains("size limit")
@@ -396,7 +400,8 @@ fn runner_bounds_runtime_output_and_duplex_io() {
             temp.path(),
             &shell("yes x >&2"),
             b"x",
-            Duration::from_secs(2)
+            Duration::from_secs(2),
+            None,
         )
         .unwrap_err()
         .to_string()
@@ -408,17 +413,19 @@ fn runner_bounds_runtime_output_and_duplex_io() {
         &shell(script),
         &vec![b'x'; 262144],
         Duration::from_secs(2),
+        None,
     )
     .unwrap();
     assert_eq!(result.len(), 131072);
-    assert!(run(temp.path(), &shell("exit 7"), b"x", Duration::from_secs(2)).is_err());
+    assert!(run(temp.path(), &shell("exit 7"), b"x", Duration::from_secs(2), None).is_err());
     // An inherited pipe held by a background child cannot hang the host.
     assert!(
         run(
             temp.path(),
             &shell("sleep 10 & exit 0"),
             b"x",
-            Duration::from_millis(80)
+            Duration::from_millis(80),
+            None,
         )
         .is_err()
     );

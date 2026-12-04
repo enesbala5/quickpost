@@ -38,6 +38,8 @@ struct State {
 struct Link {
     id: String,
     path: PathBuf,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    env_file: Option<PathBuf>,
 }
 
 #[derive(Deserialize)]
@@ -68,6 +70,7 @@ impl Registry {
                 links: vec![Link {
                     id: "zernio".into(),
                     path: builtin,
+                    env_file: None,
                 }],
             })?;
         } else {
@@ -96,13 +99,17 @@ impl Registry {
     pub fn link(&self, dir: &Path) -> Result<Manifest> {
         let path = fs::canonicalize(dir).context("resolve module directory")?;
         let manifest = read_manifest(&path)?;
-        let mut state = self.load()?;
+        let mut state = self.load_mutable()?;
+        if self.managed_ids()?.contains(&manifest.id) {
+            bail!("module is managed declaratively; remove it from managed-modules.json to change it");
+        }
         if let Some(link) = state.links.iter_mut().find(|link| link.id == manifest.id) {
             link.path = path;
         } else {
             state.links.push(Link {
                 id: manifest.id.clone(),
                 path,
+                env_file: None,
             });
         }
         self.save(&state)?;
@@ -110,7 +117,10 @@ impl Registry {
     }
 
     pub fn unlink(&self, id: &str) -> Result<()> {
-        let mut state = self.load()?;
+        let mut state = self.load_mutable()?;
+        if self.managed_ids()?.contains(id) {
+            bail!("module is managed declaratively; remove it from managed-modules.json to unlink it");
+        }
         let before = state.links.len();
         state.links.retain(|link| link.id != id);
         if state.links.len() == before {
@@ -152,7 +162,7 @@ impl Registry {
         if request.len() > INPUT_LIMIT {
             bail!("module input exceeds size limit");
         }
-        let output = run(&link.path, &manifest.command, &request, TIMEOUT)?;
+        let output = run(&link.path, &manifest.command, &request, TIMEOUT, link.env_file.as_deref())?;
         decode_response(&manifest.kind, &output)
     }
 
@@ -194,11 +204,32 @@ impl Registry {
         fs::canonicalize(builtin).context("resolve bundled Zernio directory")
     }
 
-    fn state_path(&self) -> PathBuf {
-        self.config_dir.join("modules.json")
+    fn state_path(&self) -> PathBuf { self.config_dir.join("modules.json") }
+    fn managed_path(&self) -> PathBuf { self.config_dir.join("managed-modules.json") }
+    fn managed_ids(&self) -> Result<std::collections::HashSet<String>> {
+        let path = self.managed_path();
+        if !path.exists() { return Ok(Default::default()); }
+        let state: State = serde_json::from_slice(&read_bounded(&path, STATE_LIMIT)?)?;
+        Ok(state.links.into_iter().map(|link| link.id).collect())
     }
 
     fn load(&self) -> Result<State> {
+        let mut state = self.load_mutable()?;
+        let managed = self.managed_path();
+        if managed.exists() {
+            let overlay: State = serde_json::from_slice(&read_bounded(&managed, STATE_LIMIT)?)
+                .map_err(|_| anyhow!("invalid managed module overlay"))?;
+            if overlay.version != 1 { bail!("unsupported managed module overlay version"); }
+            for link in overlay.links {
+                if !valid_id(&link.id) || !link.path.is_absolute() { bail!("invalid managed module link"); }
+                state.links.retain(|existing| existing.id != link.id);
+                state.links.push(Link { env_file: None, ..link });
+            }
+        }
+        Ok(state)
+    }
+
+    fn load_mutable(&self) -> Result<State> {
         let state: State = serde_json::from_slice(&read_bounded(&self.state_path(), STATE_LIMIT)?)
             .map_err(|_| anyhow!("invalid module registry JSON; restore modules.json from a backup; removing it resets links and restores bundled Zernio"))?;
         if state.version != 1 {

@@ -16,6 +16,7 @@ pub(super) fn run(
     command: &[String],
     input: &[u8],
     timeout: Duration,
+    env_file: Option<&Path>,
 ) -> Result<Vec<u8>> {
     use std::{
         io::ErrorKind,
@@ -57,7 +58,10 @@ pub(super) fn run(
     } else {
         dir.join(&command[0])
     };
-    let child = Command::new(executable).args(&command[1..]).current_dir(dir)
+    let mut process = Command::new(executable);
+    process.args(&command[1..]).current_dir(dir);
+    let _ = env_file; // Registry links never persist or inject environment files.
+    let child = process
         .stdin(child_in).stdout(child_out).stderr(child_err).process_group(0)
         .spawn().map_err(|_| anyhow!("failed to start module process; check the executable is installed and runnable (Zernio requires Node.js 18+)"))?;
     let mut child = Guard(child);
@@ -149,6 +153,6 @@ pub(super) fn run(
 }
 
 #[cfg(not(unix))]
-pub(super) fn run(_: &Path, _: &[String], _: &[u8], _: Duration) -> Result<Vec<u8>> {
+pub(super) fn run(_: &Path, _: &[String], _: &[u8], _: Duration, _: Option<&Path>) -> Result<Vec<u8>> {
     bail!("module process runner requires Unix")
 }
