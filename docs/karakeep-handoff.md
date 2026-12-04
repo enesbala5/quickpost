@@ -1,0 +1,7 @@
+# Handoff prompt — Karakeep adapter (after the adapter layout lands)
+
+Build a standalone `quickpost-adapter-karakeep` from the adapter template. Start by inspecting the configured Karakeep MCP tool schemas for bookmark creation, lookup and supported inputs. Do not fetch personal bookmarks or create anything in a live account for development. The agent's MCP connection is for discovery, not a dependency silently available to a Quickpost subprocess: choose and document a supported user-configured runtime connection and credential requirements.
+
+Target saving the current draft as a private Karakeep bookmark on explicit post. Declare a publisher destination; distinguish text and URL inputs according to the verified API. Reject unsupported draft creation, media and scheduling before any write rather than ignoring them or claiming success. Never convert a draft request into a post. Return a confirmed receipt only after Karakeep confirms creation. Treat ambiguous writes as outcome_unknown, without automatic retries. Keep secrets and bookmark contents out of diagnostics.
+
+Deliver the manifest, implementation, README and offline protocol tests covering success, invalid input, unsupported operations, auth failure and ambiguous outcomes. Verify explicit local linking with an isolated QUICKPOST_HOME. Follow apps/web/README.md for discovery; do not publish a repository, expose an MCP token, or perform a live write without approval.
