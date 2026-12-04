@@ -5,7 +5,7 @@ fn module(dir: &Path, id: &str, kind: &str) {
     fs::create_dir_all(dir).unwrap();
     fs::write(dir.join("quickpost.json"), serde_json::to_vec(&json!({
             "version": 1, "id": id, "type": kind, "command": ["node", "index.mjs"],
-            "targets": [{"platformId":"x", "accountId":"default", "label":"X", "icon":"X", "limit":280}]
+            "targets": [{"platformId":"x", "accountId":"default", "label":"X", "accountLabel":"@example", "icon":"X", "limit":280}]
         })).unwrap()).unwrap();
 }
 
@@ -24,10 +24,51 @@ fn default_unlink_persists_and_paths_are_canonical() {
         registry.load().unwrap().links[0].path,
         fs::canonicalize(&dir).unwrap()
     );
+    let linked = Registry::open(&config).unwrap().list().unwrap();
+    assert_eq!(linked[0].id, "example");
     assert_eq!(
-        Registry::open(&config).unwrap().list().unwrap()[0].id,
-        "example"
+        linked[0].targets[0].account_label.as_deref(),
+        Some("@example")
     );
+}
+
+#[test]
+fn declared_publisher_methods_control_dispatch() {
+    let temp = tempfile::tempdir().unwrap();
+    let registry = Registry::open(&temp.path().join("config")).unwrap();
+    let dir = temp.path().join("example");
+    module(&dir, "example", "publisher");
+    let legacy = registry.link(&dir).unwrap();
+    assert!(legacy.supports_publisher_method("draft"));
+    assert!(legacy.supports_publisher_method("post"));
+
+    let path = dir.join("quickpost.json");
+    let mut manifest: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    manifest["command"] = json!([
+        "sh",
+        "-c",
+        "printf '%s' '{\"ok\":true,\"result\":{\"status\":\"published\"}}'"
+    ]);
+    manifest["methods"] = json!(["post"]);
+    fs::write(&path, serde_json::to_vec(&manifest).unwrap()).unwrap();
+
+    let linked = registry.link(&dir).unwrap();
+    assert!(!linked.supports_publisher_method("draft"));
+    assert!(linked.supports_publisher_method("post"));
+    let input = PostInput::from(&crate::Draft::default());
+    let error = registry.invoke("example", "draft", &input).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "publisher example does not support draft"
+    );
+    let result = registry.invoke("example", "post", &input).unwrap();
+    assert_eq!(result["status"], "published");
+
+    for invalid in [json!([]), json!(["post", "post"]), json!(["schedule"])] {
+        manifest["methods"] = invalid;
+        fs::write(&path, serde_json::to_vec(&manifest).unwrap()).unwrap();
+        assert!(registry.link(&dir).is_err());
+    }
 }
 
 #[test]

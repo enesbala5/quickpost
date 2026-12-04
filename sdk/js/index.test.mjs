@@ -43,5 +43,6 @@ test('serve bridges a method to one host protocol response', async () => {
 });
 test('adapter rejects invalid inputs and unsupported publisher methods',async()=>{
  await assert.rejects(runModule(path.join(root,'examples/local-publisher'),'post',{...input,unexpected:true}),/Invalid module input/);
- await assert.rejects(runModule(path.join(root,'examples/local-publisher'),'status',input),/Invalid request/);
+ await assert.rejects(runModule(path.join(root,'examples/local-publisher'),'status',input),/Publisher does not support status/);
+ await assert.rejects(runModule(path.join(root,'adapters/karakeep'),'draft',input),/Publisher does not support draft/);
 });

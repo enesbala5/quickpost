@@ -2,6 +2,7 @@
   "version": 1,
   "id": "zernio",
   "type": "publisher",
+  "methods": ["draft", "post"],
   "command": ["node", "index.mjs"],
   "targets": [
     { "platformId": "x", "accountId": "default", "label": "X", "icon": "𝕏" }

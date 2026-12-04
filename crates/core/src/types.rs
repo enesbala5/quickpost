@@ -52,6 +52,8 @@ pub struct Destination {
     pub platform_id: String,
     pub account_id: String,
     pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_label: Option<String>,
     #[serde(default)]
     pub icon: String,
     #[serde(default)]
@@ -66,6 +68,18 @@ pub struct Manifest {
     pub command: Vec<String>,
     #[serde(default)]
     pub targets: Vec<Destination>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub methods: Option<Vec<String>>,
+}
+impl Manifest {
+    pub fn supports_publisher_method(&self, method: &str) -> bool {
+        self.kind == "publisher"
+            && matches!(method, "draft" | "post")
+            && self
+                .methods
+                .as_ref()
+                .is_none_or(|methods| methods.iter().any(|m| m == method))
+    }
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

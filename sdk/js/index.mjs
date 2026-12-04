@@ -34,7 +34,11 @@ function validateManifest(manifest) {
   if (!isObject(manifest) || manifest.version !== 1 || typeof manifest.id !== 'string' ||
       !['publisher', 'transform', 'status'].includes(manifest.type) || !Array.isArray(manifest.command) ||
       manifest.command.length === 0 || manifest.command.some(part => typeof part !== 'string') ||
-      Object.keys(manifest).some(key => !['version', 'id', 'type', 'command', 'targets'].includes(key))) {
+      Object.keys(manifest).some(key => !['version', 'id', 'type', 'command', 'targets', 'methods'].includes(key)) ||
+      (manifest.methods !== undefined && (manifest.type !== 'publisher' ||
+        !Array.isArray(manifest.methods) || manifest.methods.length === 0 ||
+        manifest.methods.some(method => !['draft', 'post'].includes(method)) ||
+        new Set(manifest.methods).size !== manifest.methods.length))) {
     throw protocolError('Invalid module manifest');
   }
 }
@@ -101,6 +105,9 @@ export async function runModule(directory, method, input, { timeoutMs = 30_000 }
   const manifest = JSON.parse(await readFile(path.join(dir, 'quickpost.json'), 'utf8'));
   validateManifest(manifest);
   validateInput(method, input);
+  if (manifest.methods && !manifest.methods.includes(method)) {
+    throw protocolError(`Publisher does not support ${method}`);
+  }
   const request = JSON.stringify({ version: 1, method, input });
   if (Buffer.byteLength(request) > MAX_REQUEST_BYTES) throw protocolError('Module request exceeds size limit');
 

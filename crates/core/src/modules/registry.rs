@@ -50,6 +50,7 @@ struct ManifestFile {
     command: Vec<String>,
     #[serde(default)]
     targets: Vec<Destination>,
+    methods: Option<Vec<String>>,
 }
 
 impl Registry {
@@ -131,6 +132,9 @@ impl Registry {
         validate_dispatch(&manifest.kind, method)?;
         let input = serde_json::to_value(input).context("encode module input")?;
         if manifest.kind == "publisher" {
+            if !manifest.supports_publisher_method(method) {
+                bail!("publisher {} does not support {method}", manifest.id);
+            }
             let target = input
                 .get("target")
                 .ok_or_else(|| anyhow!("missing target"))?;
@@ -287,6 +291,19 @@ fn read_manifest(dir: &Path) -> Result<Manifest> {
     if raw.kind == "publisher" && raw.targets.is_empty() {
         bail!("publisher has no targets");
     }
+    if let Some(methods) = &raw.methods {
+        let mut distinct = std::collections::HashSet::new();
+        if raw.kind != "publisher"
+            || methods.is_empty()
+            || methods.iter().any(|method| {
+                !matches!(method.as_str(), "draft" | "post") || !distinct.insert(method)
+            })
+        {
+            bail!(
+                "publisher methods must be a nonempty list of distinct draft and/or post entries"
+            );
+        }
+    }
     let mut targets = std::collections::HashSet::new();
     for target in &raw.targets {
         if !valid_target_id(&target.platform_id)
@@ -304,6 +321,7 @@ fn read_manifest(dir: &Path) -> Result<Manifest> {
         kind: raw.kind,
         command: raw.command,
         targets: raw.targets,
+        methods: raw.methods,
     })
 }
 

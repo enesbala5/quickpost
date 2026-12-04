@@ -11,14 +11,17 @@ Start with [the local example](../examples/local-publisher/) and [JS author SDK]
   "version": 1,
   "id": "my-publisher",
   "type": "publisher",
+  "methods": ["draft", "post"],
   "command": ["node", "index.mjs"],
   "targets": [
-    {"platformId": "x", "accountId": "personal", "label": "X", "icon": "𝕏"}
+    {"platformId": "x", "accountId": "personal", "label": "X", "accountLabel": "@example", "icon": "𝕏"}
   ]
 }
 ```
 
-Save this as `quickpost.json` alongside the executable/entrypoint. `quickpost module link /path/to/directory` trusts that local directory. The host runs the command with the module directory as its working directory, passing the argument vector literally (no shell). Use a program on PATH or an explicit `./script`. Declared targets appear in the composer and `quickpost target list`. Optional `limit` advertises a simple character limit suitable for a raw Unicode count; omit it for destinations with weighted URL/emoji rules. Metadata uses text icons; a label is the fallback. Use `my-publisher:x:personal` when multiple modules offer the same destination.
+Save this as `quickpost.json` alongside the executable/entrypoint. `quickpost module link /path/to/directory` trusts that local directory. The host runs the command with the module directory as its working directory, passing the argument vector literally (no shell). Use a program on PATH or an explicit `./script`. Declared targets appear in the composer and `quickpost target list`. Optional `limit` advertises a simple character limit suitable for a raw Unicode count; omit it for destinations with weighted URL/emoji rules. Optional `accountLabel` is a display name or handle for the composer; it does not affect routing. X and Karakeep have built-in brand icons; other destinations use text icons. Use `my-publisher:x:personal` when multiple modules offer the same destination.
+
+Publishers can declare `methods` as a nonempty list containing `"draft"`, `"post"`, or both. The composer only offers declared modes, and the host rejects undeclared methods before launching the module. For compatibility, omitting `methods` means both are supported. Local draft saving is independent of publisher methods.
 
 ### One method per invocation
 
