@@ -86,6 +86,12 @@ for key in ('HOME', 'XDG_RUNTIME_DIR', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'XDG
 qp = Path(env['QUICKPOST_HOME'])
 provider = (root / 'examples/local-publisher').resolve()
 karakeep = (root / 'adapters/karakeep').resolve()
+second_x = work / 'second-x'
+second_x.mkdir()
+(second_x / 'quickpost.json').write_text(json.dumps({
+    'version': 1, 'id': 'second-x', 'type': 'publisher', 'command': ['false'],
+    'targets': [{'platformId': 'x', 'accountId': 'alternate', 'label': 'X', 'accountLabel': '@alternate'}],
+}))
 state_path = qp / 'state/state.json'
 cli = binary.with_name('quickpost')
 children = []
@@ -126,7 +132,7 @@ try:
     # Prefer the public CLI; none of these commands invokes a provider or UI.
     if cli.is_file() and os.access(cli, os.X_OK):
         for args in [('module', 'link', str(provider)), ('module', 'link', str(karakeep)),
-                     ('module', 'unlink', 'zernio'),
+                     ('module', 'link', str(second_x)), ('module', 'unlink', 'zernio'),
                      ('target', 'select', 'local-publisher:x:default')]:
             output = command(str(cli), '--json', *args)
             with open(work / 'cli-seed.log', 'a') as log:
@@ -138,7 +144,8 @@ try:
         (qp / 'state').mkdir(mode=0o700)
         (qp / 'config/modules.json').write_text(json.dumps({'version': 1, 'links': [
             {'id': 'local-publisher', 'path': str(provider)},
-            {'id': 'karakeep', 'path': str(karakeep)}]}))
+            {'id': 'karakeep', 'path': str(karakeep)},
+            {'id': 'second-x', 'path': str(second_x)}]}))
         state_path.write_text(json.dumps({'draft': {'revision': 0, 'publisher': 'local-publisher',
             'target': {'platformId': 'x', 'accountId': 'default'}, 'text': '', 'media': []},
             'last_receipt': None, 'unresolved_revision': None}))
@@ -164,7 +171,9 @@ try:
     command('xauth', '-f', str(auth), 'add', env['DISPLAY'], '.', cookie)
     # Keep the pointer outside the centered window so focus is set explicitly.
     command('xdotool', 'mousemove', '0', '0')
+    env['QUICKPOST_REDUCED_MOTION'] = '0'  # Exercise native palette animation in this run.
     ui = spawn([str(binary)], 'ui.log', cwd=str(root))
+    env['QUICKPOST_REDUCED_MOTION'] = '1'
     def window():
         if ui.poll() is not None:
             raise RuntimeError('UI exited before opening window; inspect ui.log (Vulkan/X11 support)')
@@ -196,10 +205,26 @@ try:
     until('Karakeep selected', lambda: state()['draft']['publisher'] == 'karakeep')
     command('xdotool', 'type', '--clearmodifiers', '--delay', '40', '--', '/targets')
     command('xdotool', 'key', '--clearmodifiers', 'Return')
-    click(70, 54)  # X @example, the first named destination
-    until('clicked named X account', lambda: state()['draft']['publisher'] == 'local-publisher')
+    # The destination sheet can be the same height as the composer. Let it paint before moving focus.
+    time.sleep(0.2)
+    command('xdotool', 'key', '--clearmodifiers', 'Down', 'Return')
+    until('selected named X account with the keyboard',
+          lambda: state()['draft']['publisher'] == 'local-publisher')
     assert state()['draft']['text'] == '', state()
-    print('PASS: /targets opens named destinations and the account row selects without sending', flush=True)
+    print('PASS: /targets opens named destinations; arrows and Enter select without sending', flush=True)
+    click(145, compact[1] - 26)
+    time.sleep(0.2)
+    command('xdotool', 'key', '--clearmodifiers', 'Down', 'Down', 'Return')
+    until('account picker selected alternate X account', lambda: state()['draft']['publisher'] == 'second-x')
+    command('xdotool', 'key', '--clearmodifiers', 'ctrl+shift+Tab')
+    until('reverse platform switching skips accounts', lambda: state()['draft']['publisher'] == 'karakeep')
+    command('xdotool', 'key', '--clearmodifiers', 'ctrl+Tab')
+    until('returning to X remembers the alternate account', lambda: state()['draft']['publisher'] == 'second-x')
+    click(145, compact[1] - 26)
+    time.sleep(0.2)
+    command('xdotool', 'key', '--clearmodifiers', 'Down', 'Return')
+    until('returned to the fixture X account', lambda: state()['draft']['publisher'] == 'local-publisher')
+    print('PASS: account picker stays within X, and Ctrl+Shift+Tab reverses platform cycling', flush=True)
     command('xdotool', 'key', '--clearmodifiers', '--repeat', '10', 'Return')
     until('composer grows with multiline text', lambda: geometry()[1] > compact[1] + 50)
     command('xdotool', 'key', '--clearmodifiers', 'ctrl+a', 'BackSpace')
@@ -218,21 +243,22 @@ try:
     # Slash commands are transient: filtering/navigating must not edit or send the draft.
     saved = state()
     command('xdotool', 'key', '--clearmodifiers', 'slash')
-    palette_size = until('slash palette opens after whitespace',
-                         lambda: geometry() if geometry()[1] > compact[1] else None)
+    opening_heights = []
+    for _ in range(25):
+        opening_heights.append(geometry()[1])
+        time.sleep(0.015)
+    palette_size = geometry()
+    assert palette_size[1] > compact[1], opening_heights
+    assert any(compact[1] < h < palette_size[1] for h in opening_heights), opening_heights
     command('magick', 'import', '-silent', '-window', win, str(work / 'slash-palette.png'))
 
-    def assert_palette_size(query):
-        command('xdotool', 'key', '--clearmodifiers', 'ctrl+a')
-        command('xdotool', 'type', '--clearmodifiers', '--', query)
-        # Sample several frames to catch deferred native resizes after typing.
-        for _ in range(5):
-            time.sleep(0.05)
-            actual = geometry()
-            assert actual == palette_size, (query, actual, palette_size)
-
-    assert_palette_size('sch')
-    assert_palette_size('not-a-command')
+    command('xdotool', 'type', '--clearmodifiers', '--', 'sch')
+    until('filtered palette shrinks to its results', lambda: geometry()[1] < compact[1])
+    time.sleep(0.2)  # Let the resize settle before filtering to zero matches.
+    one_match = geometry()
+    command('xdotool', 'key', '--clearmodifiers', 'ctrl+a')
+    command('xdotool', 'type', '--clearmodifiers', '--', 'not-a-command')
+    until('no-match palette fits its empty state', lambda: geometry()[1] < one_match[1])
     command('xdotool', 'key', '--clearmodifiers', 'Return', 'ctrl+Return', 'Escape')
     assert state() == saved and ui.poll() is None, state()
     command('xdotool', 'type', '--clearmodifiers', '--delay', '40', '--', '/s')
@@ -241,10 +267,12 @@ try:
     command('xdotool', 'key', '--clearmodifiers', 'Escape')
     until('Esc returns to the unchanged composer', lambda: geometry() == compact)
     assert state() == saved, state()
-    command('xdotool', 'type', '--clearmodifiers', '--delay', '40', '--', '/sch')
-    until('filtered palette opens at the same size', lambda: geometry() == palette_size)
-    click(75, 98)  # first filtered row beneath the one-line draft preview and query
-    until('click opens the schedule picker', lambda: geometry()[1] > shortcuts_size[1])
+    command('xdotool', 'type', '--clearmodifiers', '--delay', '40', '--', '/tools')
+    command('xdotool', 'key', '--clearmodifiers', 'Return')
+    until('slash selection opens Tools', lambda: geometry() == compact)
+    command('xdotool', 'key', '--clearmodifiers', 'Down', 'Return')
+    until('Tools keyboard selection opens the schedule picker',
+          lambda: geometry()[1] > shortcuts_size[1])
     command('xdotool', 'key', '--clearmodifiers', 'Escape')
     until('Esc leaves schedule unchanged', lambda: geometry() == compact)
     assert state() == saved, state()
@@ -282,7 +310,7 @@ try:
         return result
     result = until('published external-example receipt and cleared draft', receipt)
     (work / 'receipt.json').write_text(json.dumps(result, indent=2))
-    # The reduced-motion receipt lasts two seconds; allow a redraw before capture.
+    # Allow a redraw before capturing the receipt.
     time.sleep(0.25)
     command('magick', 'import', '-silent', '-window', win, str(work / 'receipt.png'))
     until('receipt auto-close', lambda: ui.poll() is not None, 12)
