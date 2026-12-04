@@ -28,7 +28,11 @@ impl Composer {
     }
 
     pub fn slash_matches(&self, cx: &Context<Self>) -> Vec<&'static SlashCommand> {
+        let can_switch_mode = self.can_switch_mode();
         slash::matches(self.slash_input.read(cx).value().as_str())
+            .into_iter()
+            .filter(|command| command.action != SlashAction::Mode || can_switch_mode)
+            .collect()
     }
 
     pub(super) fn try_open_slash(

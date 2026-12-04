@@ -5,7 +5,7 @@ use anyhow::Result;
 use gpui::{App, Context, Window};
 use quickpost_core::{Draft, Receipt};
 
-use super::{Command, Composer, Notice, Screen, Submit, Success};
+use super::{Command, Composer, Mode, Notice, Screen, Success};
 use crate::{receipt, schedule};
 
 impl Composer {
@@ -115,13 +115,20 @@ impl Composer {
         }
     }
 
-    fn submit(&mut self, kind: Submit, window: &mut Window, cx: &mut Context<Self>) {
+    fn submit(&mut self, kind: Mode, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.supports_mode(kind) {
+            self.show_error(
+                "The active publisher does not support this mode.".into(),
+                cx,
+            );
+            return;
+        }
         let target = self
             .target()
             .map(|choice| choice.destination.label)
             .unwrap_or_else(|| self.draft.target.platform_id.to_uppercase());
         let revision = self.draft.revision;
-        let post = matches!(kind, Submit::Post);
+        let post = kind == Mode::Post;
         self.message = None;
         self.screen(Screen::Compose, window, cx);
         self.busy = Some(if !post {
@@ -136,7 +143,7 @@ impl Composer {
             window,
             cx,
             move |host| {
-                let receipt = host.submit(revision, if post { "post" } else { "draft" })?;
+                let receipt = host.submit(revision, kind.method())?;
                 let fresh = matches!(receipt.status.as_str(), "published" | "scheduled")
                     .then(|| host.snapshot());
                 Ok((receipt, fresh))

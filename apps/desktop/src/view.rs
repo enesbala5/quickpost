@@ -10,7 +10,7 @@ mod panels;
 use gpui::{
     Context, Div, FontWeight, InteractiveElement, IntoElement, ObjectFit, ParentElement, Pixels,
     Render, SharedString, Size, Stateful, StatefulInteractiveElement, Styled, StyledImage, Window,
-    div, img, prelude::FluentBuilder, px, rgb, rgba, size,
+    auto, div, img, prelude::FluentBuilder, px, rgb, rgba, size,
 };
 
 use crate::{
@@ -109,13 +109,17 @@ impl Render for Composer {
                 );
         }
 
-        let (id, content) = match self.screen {
-            Screen::Compose => ("compose", self.compose(window, cx)),
-            Screen::Targets => ("targets", self.target_picker(window, cx)),
-            Screen::Schedule => ("schedule", self.schedule_picker(cx)),
-            Screen::Reset => ("reset", self.reset_prompt(cx)),
-            Screen::Tools => ("tools-panel", self.tools(cx)),
-            Screen::Preview => ("transform-preview", self.transform_preview(cx)),
+        let (id, content, footer) = match self.screen {
+            Screen::Compose if self.slash_open => {
+                let (body, footer) = self.slash_palette(cx);
+                ("compose", body, Some(footer))
+            }
+            Screen::Compose => ("compose", self.compose(window, cx), None),
+            Screen::Targets => ("targets", self.target_picker(cx), None),
+            Screen::Schedule => ("schedule", self.schedule_picker(cx), None),
+            Screen::Reset => ("reset", self.reset_prompt(cx), None),
+            Screen::Tools => ("tools-panel", self.tools(cx), None),
+            Screen::Preview => ("transform-preview", self.transform_preview(cx), None),
         };
         let max_height = display.height.floor();
         let content = column()
@@ -126,7 +130,12 @@ impl Render for Composer {
             .pb_2()
             .gap_2()
             .child(content)
-            .when_some(self.banner(window, cx), |frame, banner| frame.child(banner));
+            .when_some(self.banner(window, cx), |frame, banner| frame.child(banner))
+            .when_some(footer, |frame, footer| {
+                frame
+                    .min_h(compact.height.min(max_height))
+                    .child(footer.mt(auto()))
+            });
 
         let fit = self.window_fit.clone();
         frame

@@ -1,8 +1,8 @@
 //! Uninterrupted writing surface, thumbnails, and the footer.
 use gpui::{
-    Context, Div, InteractiveElement, ObjectFit, ParentElement, Stateful,
-    StatefulInteractiveElement, Styled, StyledImage, Window, div, img, prelude::FluentBuilder, px,
-    rgb, rgba,
+    Context, Div, HighlightStyle, InteractiveElement, ObjectFit, ParentElement, Stateful,
+    StatefulInteractiveElement, Styled, StyledImage, StyledText, Window, div, img,
+    prelude::FluentBuilder, px, rgb, rgba,
 };
 use gpui_component::input::Input;
 use quickpost_core::Media;
@@ -11,23 +11,72 @@ use super::{
     ACTIVE, EDGE, INK, MUTED, PLACEHOLDER, RULE, WARNING, column, keycap, quiet, row, title,
 };
 use crate::{
-    composer::{Command, Composer, Screen},
+    composer::{Command, Composer, Mode, Screen, TargetChoice},
     schedule,
 };
 
+fn destination_placeholder(mode: Option<Mode>, target: Option<&TargetChoice>) -> Div {
+    let text = if let (Some(mode), Some(target)) = (mode, target) {
+        let label = &target.destination.label;
+        let karakeep =
+            target.publisher == "karakeep" && target.destination.platform_id == "karakeep";
+        let mut prompt = match (mode, karakeep) {
+            (Mode::Post, true) => format!("Save to {label}"),
+            (Mode::Post, false) => format!("Post to {label}"),
+            (Mode::Draft, _) => format!("Draft for {label}"),
+        };
+        let handle = target.account_label().map(|label| {
+            prompt.push(' ');
+            let start = prompt.len();
+            prompt.push_str(label);
+            (
+                start..prompt.len(),
+                HighlightStyle {
+                    color: Some(rgba((MUTED << 8) | 0x80).into()),
+                    ..Default::default()
+                },
+            )
+        });
+        if !karakeep {
+            prompt.push_str(" with ");
+            prompt.push_str(&target.provider_label());
+        }
+        StyledText::new(prompt).with_highlights(handle)
+    } else {
+        StyledText::new("Choose a destination…")
+    };
+    placeholder_line().child(text)
+}
+
+fn placeholder_line() -> Div {
+    div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .right_0()
+        .truncate()
+        .text_size(px(15.5))
+        .line_height(px(23.))
+        .text_color(rgb(MUTED))
+}
+
 impl Composer {
     pub(super) fn compose(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        if self.slash_open {
-            return self.slash_palette(cx);
-        }
         let enabled = !self.locked() && !self.conflict;
         // The input owns caret movement, scrolling, selection, and platform IME.
         // Leave it writable while the clipboard worker holds a captured selection.
         let disabled = self.locked() && self.busy != Some("Reading clipboard…");
+        let targets = self.targets();
+        let target = targets.iter().find(|target| target.matches(&self.draft));
+        let available = target.is_some();
+        let mode = self.mode();
         let editor = div()
             .relative()
             .w_full()
             .overflow_hidden()
+            .when(self.draft.text.is_empty(), |el| {
+                el.child(destination_placeholder(mode, target))
+            })
             .child(
                 Input::new(&self.editor)
                     .appearance(false)
@@ -64,15 +113,23 @@ impl Composer {
             )
         });
 
-        let targets = self.targets();
-        let available = targets.iter().any(|target| target.matches(&self.draft));
         let channels = self.channels(targets, window, cx);
-        let mode_label = row()
-            .gap_1()
-            .child(self.mode.label())
-            .child(div().text_color(rgb(MUTED)).child("▾"))
-            .child(keycap("⇧Tab"));
-        let submit_kind = self.mode.submit();
+        let can_switch_mode = self.can_switch_mode();
+        let mode_switch = mode.filter(|_| can_switch_mode).map(|mode| {
+            self.control(
+                "mode",
+                row()
+                    .gap_1()
+                    .child(mode.label())
+                    .child(div().text_color(rgb(MUTED)).child("▾"))
+                    .child(keycap("⇧Tab")),
+                false,
+                enabled,
+                cx,
+                Self::cycle_mode,
+            )
+            .text_size(px(11.))
+        });
 
         let chrome = row()
             .border_t_1()
@@ -87,17 +144,7 @@ impl Composer {
                     .min_w_0()
                     .overflow_x_scroll()
                     .children(channels)
-                    .child(
-                        self.control(
-                            "mode",
-                            mode_label,
-                            false,
-                            enabled,
-                            cx,
-                            |this, window, cx| this.cycle_mode(window, cx),
-                        )
-                        .text_size(px(11.)),
-                    ),
+                    .children(mode_switch),
             )
             .children(
                 self.counts()
@@ -118,26 +165,29 @@ impl Composer {
                         )
                         .text_size(px(11.)),
                     )
-                    .child(
+                    .children(mode.map(|mode| {
+                        let label = match (can_switch_mode, mode) {
+                            (false, Mode::Draft) => "Save draft",
+                            (false, Mode::Post) => "Post",
+                            (true, _) => "Send",
+                        };
                         self.control(
                             "send-key",
                             row()
                                 .gap_1p5()
-                                .child("Send")
+                                .child(label)
                                 .child(keycap("Ctrl ↵").text_color(rgb(INK))),
                             false,
                             enabled,
                             cx,
-                            move |this, window, cx| {
-                                this.command(Command::Submit(submit_kind), window, cx)
-                            },
+                            move |this, window, cx| this.command(Command::Submit(mode), window, cx),
                         )
                         .ml_1()
                         .px_3()
                         .text_size(px(13.))
                         .bg(rgba(ACTIVE))
-                        .text_color(rgb(INK)),
-                    ),
+                        .text_color(rgb(INK))
+                    })),
             );
 
         let body = if self.keys {
@@ -159,14 +209,24 @@ impl Composer {
         column().gap_1().child(body).child(chrome)
     }
 
-    fn slash_palette(&self, cx: &Context<Self>) -> Div {
+    pub(super) fn slash_palette(&self, cx: &Context<Self>) -> (Div, Div) {
+        const VISIBLE_ROWS: usize = 5;
+        const ROW_HEIGHT: f32 = 28.;
+        const ROW_GAP: f32 = 2.;
+
         let matches = self.slash_matches(cx);
         let count = matches.len();
         let start = self
             .slash_selected
-            .saturating_sub(2)
-            .min(count.saturating_sub(5));
-        column()
+            .saturating_sub(VISIBLE_ROWS / 2)
+            .min(count.saturating_sub(VISIBLE_ROWS));
+        // Reserve every row even when filtered out so typing never resizes the popup.
+        let results = column()
+            .h(px(
+                ROW_HEIGHT * VISIBLE_ROWS as f32 + ROW_GAP * (VISIBLE_ROWS - 1) as f32
+            ))
+            .gap(px(ROW_GAP));
+        let body = column()
             .gap_2()
             .when(!self.draft.text.is_empty(), |el| {
                 el.child(
@@ -193,47 +253,58 @@ impl Composer {
                             .w_full(),
                     ),
             )
-            .child(if count == 0 {
-                column()
-                    .gap_2()
-                    .py_2()
-                    .child(quiet("No matching commands"))
-                    .child(quiet("Esc to close"))
-            } else {
-                column()
-                    .gap_0p5()
-                    .children(matches.iter().enumerate().skip(start).take(5).map(
-                        |(index, command)| {
-                            let selected = index == self.slash_selected;
-                            let name = command.name;
-                            let description = command.description;
-                            row()
-                                .id(("slash-command", index))
-                                .cursor_pointer()
-                                .hover(|el| el.bg(rgba(ACTIVE)))
-                                .w_full()
-                                .gap_3()
-                                .px_2()
-                                .py_1()
-                                .rounded_sm()
-                                .when(selected, |el| el.bg(rgba(ACTIVE)).text_color(rgb(INK)))
-                                .child(div().w(px(10.)).child(if selected { "›" } else { "" }))
-                                .child(div().w(px(105.)).child(format!("/{name}")))
-                                .child(quiet(description))
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.choose_slash(index, window, cx)
-                                }))
-                        },
-                    ))
-                    .child(
-                        row()
-                            .justify_between()
-                            .text_xs()
-                            .text_color(rgb(MUTED))
-                            .child(format!("{}/{}", self.slash_selected + 1, count))
-                            .child("↑ ↓ move · Enter choose · Esc close"),
-                    )
-            })
+            .child(
+                results
+                    .when(count == 0, |el| {
+                        el.child(quiet("No matching commands").py_2())
+                    })
+                    .children(
+                        matches
+                            .iter()
+                            .enumerate()
+                            .skip(start)
+                            .take(VISIBLE_ROWS)
+                            .map(|(index, command)| {
+                                let selected = index == self.slash_selected;
+                                let name = command.name;
+                                let description = command.description;
+                                row()
+                                    .id(("slash-command", index))
+                                    .cursor_pointer()
+                                    .hover(|el| el.bg(rgba(ACTIVE)))
+                                    .w_full()
+                                    .h(px(ROW_HEIGHT))
+                                    .flex_shrink_0()
+                                    .gap_3()
+                                    .px_2()
+                                    .rounded_sm()
+                                    .when(selected, |el| el.bg(rgba(ACTIVE)).text_color(rgb(INK)))
+                                    .child(div().w(px(10.)).flex_shrink_0().child(if selected {
+                                        "›"
+                                    } else {
+                                        ""
+                                    }))
+                                    .child(
+                                        div().w(px(105.)).flex_shrink_0().child(format!("/{name}")),
+                                    )
+                                    .child(quiet(description).truncate().min_w_0())
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.choose_slash(index, window, cx)
+                                    }))
+                            }),
+                    ),
+            );
+        let footer = row()
+            .justify_between()
+            .text_xs()
+            .text_color(rgb(MUTED))
+            .child(format!(
+                "{}/{}",
+                (self.slash_selected + 1).min(count),
+                count
+            ))
+            .child("↑ ↓ move · Enter choose · Esc close");
+        (body, footer)
     }
 
     fn shortcuts(&mut self, enabled: bool, cx: &Context<Self>) -> Div {
@@ -291,7 +362,9 @@ impl Composer {
                         column()
                             .flex_1()
                             .gap_1p5()
-                            .child(shortcut("Send", "Ctrl ↵"))
+                            .when(self.mode().is_some(), |el| {
+                                el.child(shortcut("Send", "Ctrl ↵"))
+                            })
                             .child(shortcut("Switch channel", "Alt ← / →"))
                             .child(shortcut("Move focus", "Tab"))
                             .child(shortcut("Close shortcuts", "Esc"))

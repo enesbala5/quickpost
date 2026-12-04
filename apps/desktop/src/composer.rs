@@ -40,6 +40,24 @@ impl TargetChoice {
             && self.destination.account_id == draft.target.account_id
     }
 
+    pub fn provider_label(&self) -> String {
+        let mut chars = self.publisher.chars();
+        chars
+            .next()
+            .into_iter()
+            .flat_map(char::to_uppercase)
+            .chain(chars)
+            .collect()
+    }
+
+    pub fn account_label(&self) -> Option<&str> {
+        self.destination
+            .account_label
+            .as_deref()
+            .map(str::trim)
+            .filter(|label| !label.is_empty())
+    }
+
     pub fn icon_label(&self) -> String {
         let icon = self.destination.icon.trim();
         // Icon metadata is rendered as text, never fetched as a URI.
@@ -62,7 +80,7 @@ pub enum Screen {
     Preview,
 }
 
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Mode {
     Draft,
     #[default]
@@ -84,11 +102,17 @@ impl Mode {
         }
     }
 
-    pub fn submit(self) -> Submit {
+    pub fn method(self) -> &'static str {
         match self {
-            Self::Draft => Submit::Draft,
-            Self::Post => Submit::Post,
+            Self::Draft => "draft",
+            Self::Post => "post",
         }
+    }
+
+    fn available(self, supports: impl Fn(Self) -> bool) -> Option<Self> {
+        [self, self.cycle()]
+            .into_iter()
+            .find(|&mode| supports(mode))
     }
 }
 
@@ -98,14 +122,8 @@ pub struct Success {
     pub start: Instant,
 }
 
-#[derive(Clone, Copy)]
-pub enum Submit {
-    Post,
-    Draft,
-}
-
 pub enum Command {
-    Submit(Submit),
+    Submit(Mode),
     Transform(String),
     Reset,
     Hide,
@@ -126,7 +144,7 @@ pub struct Composer {
     pub time: Entity<InputState>,
     pub calendar: Entity<CalendarState>,
     pub screen: Screen,
-    pub mode: Mode,
+    preferred_mode: Mode,
     pub keys: bool,
     pub modules: Vec<Manifest>,
     pub message: Option<Notice>,
@@ -184,8 +202,6 @@ impl Composer {
                 this.window_fit.invalidate();
                 this.poll(window, cx);
                 cx.notify();
-            } else {
-                this.command(Command::Hide, window, cx);
             }
         });
         let weak = cx.weak_entity();
@@ -234,7 +250,7 @@ impl Composer {
             time,
             calendar,
             screen: Screen::Compose,
-            mode: Mode::Post,
+            preferred_mode: Mode::Post,
             keys: false,
             modules,
             message,
@@ -314,12 +330,55 @@ impl Composer {
         self.busy.is_some() || self.next.is_some() || self.success.is_some()
     }
 
+    pub fn supports_mode(&self, mode: Mode) -> bool {
+        self.modules.iter().any(|module| {
+            module.id == self.draft.publisher
+                && module.supports_publisher_method(mode.method())
+                && module.targets.iter().any(|target| {
+                    target.platform_id == self.draft.target.platform_id
+                        && target.account_id == self.draft.target.account_id
+                })
+        })
+    }
+
+    pub fn mode(&self) -> Option<Mode> {
+        self.preferred_mode
+            .available(|mode| self.supports_mode(mode))
+    }
+
+    pub fn can_switch_mode(&self) -> bool {
+        self.supports_mode(Mode::Draft) && self.supports_mode(Mode::Post)
+    }
+
     pub fn cycle_mode(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.locked() || self.conflict || self.screen != Screen::Compose {
+        if self.locked()
+            || self.conflict
+            || self.screen != Screen::Compose
+            || !self.can_switch_mode()
+        {
             return;
         }
-        self.mode = self.mode.cycle();
+        self.preferred_mode = self.preferred_mode.cycle();
         self.focus_editor(window, cx);
         cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Mode;
+
+    #[test]
+    fn current_mode_preserves_preference_only_when_supported() {
+        assert_eq!(Mode::Draft.available(|_| true), Some(Mode::Draft));
+        assert_eq!(
+            Mode::Draft.available(|mode| mode == Mode::Post),
+            Some(Mode::Post)
+        );
+        assert_eq!(
+            Mode::Post.available(|mode| mode == Mode::Draft),
+            Some(Mode::Draft)
+        );
+        assert_eq!(Mode::Post.available(|_| false), None);
     }
 }

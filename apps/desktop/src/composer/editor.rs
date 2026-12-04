@@ -20,7 +20,6 @@ impl Composer {
         let editor = cx.new(|cx| {
             InputState::new(window, cx)
                 .auto_grow(6, 18)
-                .placeholder("Write something…")
                 .default_value(text.to_owned())
         });
         let change = cx.subscribe_in(&editor, window, |this, input, event, window, cx| {
@@ -282,7 +281,9 @@ impl Composer {
                 self.open_schedule(window, cx)
             }
             "enter" if ctrl && !m.shift && self.screen == Screen::Compose => {
-                self.command(Command::Submit(self.mode.submit()), window, cx);
+                if let Some(mode) = self.mode() {
+                    self.command(Command::Submit(mode), window, cx);
+                }
             }
             "tab"
                 if m.shift
@@ -290,7 +291,8 @@ impl Composer {
                     && !m.alt
                     && !m.platform
                     && self.screen == Screen::Compose
-                    && !self.locked() =>
+                    && !self.locked()
+                    && self.can_switch_mode() =>
             {
                 self.cycle_mode(window, cx);
             }

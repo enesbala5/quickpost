@@ -1,36 +1,61 @@
 //! Temporary sheets for destinations, scheduling, reset, and modules.
 use gpui::{
     Context, Div, InteractiveElement, ParentElement, Stateful, StatefulInteractiveElement, Styled,
-    Window, div, prelude::FluentBuilder,
+    div, prelude::FluentBuilder, px,
 };
 use gpui_component::{Sizable, calendar::Calendar, input::Input};
 
 use super::{column, quiet, row, title};
-use crate::composer::{Command, Composer, Screen, Submit};
+use crate::composer::{Command, Composer, Mode, Screen};
 
 impl Composer {
-    pub(super) fn target_picker(&mut self, window: &mut Window, cx: &Context<Self>) -> Div {
+    pub(super) fn target_picker(&mut self, cx: &Context<Self>) -> Div {
         let targets = self.targets();
-        let empty = targets.is_empty();
-        let channels = self.channels(targets, window, cx);
-        column()
-            .gap_3()
-            .child(title("Destination"))
-            .when(empty, |body| {
-                body.child(quiet(
-                    "No configured targets. Link a publisher with quickpost module link.",
-                ))
-            })
-            .children(channels.map(|tabs| {
-                row()
+        let enabled = !self.locked() && !self.conflict;
+        let mut body = column().gap_3().child(title("Destination"));
+        if targets.is_empty() {
+            body = body.child(quiet(
+                "No configured targets. Link a publisher with quickpost module link.",
+            ));
+        } else {
+            body = body.child(
+                column()
                     .id("configured-targets")
-                    .overflow_x_scroll()
-                    .child(tabs)
-            }))
-            .child(self.back("targets-back", "Esc Back", cx))
-            .child(quiet(
-                "Alt+←/→  Switch destination     Tab  Browse targets     Enter  Select",
-            ))
+                    .max_h(px(240.))
+                    .overflow_y_scroll()
+                    .gap_1()
+                    .children(targets.into_iter().map(|choice| {
+                        let selector = choice.selector();
+                        let current = choice.matches(&self.draft);
+                        let publisher = choice.provider_label();
+                        let mut label = choice.destination.label.clone();
+                        if let Some(account) = choice.account_label().or_else(|| {
+                            (choice.destination.account_id != "default")
+                                .then_some(choice.destination.account_id.as_str())
+                        }) {
+                            label.push(' ');
+                            label.push_str(account);
+                        }
+                        self.control(
+                            format!("target-{selector}"),
+                            row()
+                                .min_w_0()
+                                .gap_2()
+                                .child(div().truncate().child(label))
+                                .child(quiet(publisher).flex_shrink_0()),
+                            current,
+                            enabled,
+                            cx,
+                            move |this, window, cx| this.select(selector.clone(), window, cx),
+                        )
+                        .flex_shrink_0()
+                        .w_full()
+                        .py_1()
+                    })),
+            );
+        }
+        body.child(self.back("targets-back", "Esc Back", cx))
+            .child(quiet("Tab  Browse accounts     Enter  Select"))
     }
 
     pub(super) fn schedule_picker(&mut self, cx: &Context<Self>) -> Div {
@@ -135,6 +160,7 @@ impl Composer {
         let enabled = !self.locked() && !self.conflict;
         let modules = self.modules.clone();
         let has_status = modules.iter().any(|m| m.kind == "status");
+        let remote_draft = self.supports_mode(Mode::Draft);
         let status_off = has_status.then(|| {
             self.control(
                 "status-off",
@@ -159,18 +185,24 @@ impl Composer {
                         cx,
                         Self::open_schedule,
                     ))
-                    .child(self.control(
-                        "remote-draft",
-                        "Save draft to publisher",
-                        false,
-                        enabled,
-                        cx,
-                        |this, window, cx| this.command(Command::Submit(Submit::Draft), window, cx),
-                    )),
+                    .when(remote_draft, |el| {
+                        el.child(self.control(
+                            "remote-draft",
+                            "Save draft to publisher",
+                            false,
+                            enabled,
+                            cx,
+                            |this, window, cx| {
+                                this.command(Command::Submit(Mode::Draft), window, cx)
+                            },
+                        ))
+                    }),
             )
-            .child(quiet(
-                "Remote draft is explicit. It never publishes or schedules.",
-            ))
+            .when(remote_draft, |el| {
+                el.child(quiet(
+                    "Remote draft is explicit. It never publishes or schedules.",
+                ))
+            })
             .child(
                 column()
                     .items_start()
