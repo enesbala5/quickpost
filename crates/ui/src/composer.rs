@@ -1,7 +1,9 @@
 mod actions;
 mod editor;
+mod palette;
 mod persistence;
 mod scheduling;
+mod slash;
 
 use std::{
     collections::HashMap,
@@ -118,6 +120,9 @@ pub struct Composer {
     host: Host,
     pub draft: Draft,
     pub editor: Entity<InputState>,
+    pub slash_input: Entity<InputState>,
+    pub slash_open: bool,
+    pub slash_selected: usize,
     pub time: Entity<InputState>,
     pub calendar: Entity<CalendarState>,
     pub screen: Screen,
@@ -161,6 +166,7 @@ impl Composer {
         cx: &mut Context<Self>,
     ) -> Self {
         let (editor, editor_change) = Self::new_editor(&draft.text, window, cx);
+        let (slash_input, slash_change) = Self::new_slash_input(window, cx);
         let time = cx.new(|cx| InputState::new(window, cx).placeholder("HH:MM"));
         let calendar = cx.new(|cx| CalendarState::new(window, cx));
         let calendar_change =
@@ -222,6 +228,9 @@ impl Composer {
             host,
             draft,
             editor,
+            slash_input,
+            slash_open: false,
+            slash_selected: 0,
             time,
             calendar,
             screen: Screen::Compose,
@@ -252,7 +261,7 @@ impl Composer {
             error_timer: None,
             status_task: None,
             editor_change,
-            _subscriptions: vec![calendar_change, key_intercept, active],
+            _subscriptions: vec![calendar_change, slash_change, key_intercept, active],
         }
     }
 
@@ -276,7 +285,10 @@ impl Composer {
     }
 
     pub fn focus_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.keys {
+        if self.slash_open {
+            self.slash_input
+                .update(cx, |input, cx| input.focus(window, cx));
+        } else if self.keys {
             self.pane_focus.focus(window);
         } else {
             self.editor.update(cx, |input, cx| input.focus(window, cx));
@@ -284,6 +296,7 @@ impl Composer {
     }
 
     pub fn screen(&mut self, screen: Screen, window: &mut Window, cx: &mut Context<Self>) {
+        self.slash_open = false;
         self.screen = screen;
         self.image_preview = None;
         if self.screen != Screen::Preview {

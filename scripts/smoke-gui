@@ -195,15 +195,42 @@ try:
     until('composer shrinks when text is removed', lambda: geometry() == compact)
     # Use the button: Xvfb/xdotool can synthesize Alt+F1 for the F1 keysym.
     click(compact[0] - 169, compact[1] - 26)
-    until('composer grows for keyboard shortcuts', lambda: geometry()[1] > compact[1])
+    shortcuts_size = until('composer grows for keyboard shortcuts',
+                           lambda: geometry() if geometry()[1] > compact[1] else None)
     command('magick', 'import', '-silent', '-window', win, str(work / 'shortcuts.png'))
     command('xdotool', 'key', '--clearmodifiers', 'Escape')
     until('composer shrinks when shortcuts close', lambda: geometry() == compact)
     print('PASS: text and shortcuts expand the window; clearing text and Esc restore its size', flush=True)
     prefix, pasted = 'Quickpost isolated smoke ', 'clipboard payload'
-    expected = prefix + pasted
     command('xdotool', 'type', '--clearmodifiers', '--delay', '35', '--', prefix)
     until('typed draft persisted', lambda: state()['draft']['text'] == prefix)
+    # Slash commands are transient: filtering/navigating must not edit or send the draft.
+    saved = state()
+    command('xdotool', 'key', '--clearmodifiers', 'slash')
+    until('slash palette opens after whitespace', lambda: geometry()[1] > compact[1])
+    command('magick', 'import', '-silent', '-window', win, str(work / 'slash-palette.png'))
+    command('xdotool', 'type', '--clearmodifiers', '--', 'not-a-command')
+    command('xdotool', 'key', '--clearmodifiers', 'Return', 'ctrl+Return', 'Escape')
+    assert state() == saved and ui.poll() is None, state()
+    command('xdotool', 'type', '--clearmodifiers', '--delay', '40', '--', '/s')
+    command('xdotool', 'key', '--clearmodifiers', 'Down', 'Return')
+    until('slash selection opens shortcuts', lambda: geometry() == shortcuts_size)
+    command('xdotool', 'key', '--clearmodifiers', 'Escape')
+    until('Esc returns to the unchanged composer', lambda: geometry() == compact)
+    assert state() == saved, state()
+    command('xdotool', 'type', '--clearmodifiers', '--delay', '40', '--', '/sch')
+    until('filtered palette settles', lambda: geometry() == compact)
+    click(75, 98)  # first filtered row beneath the one-line draft preview and query
+    until('click opens the schedule picker', lambda: geometry()[1] > shortcuts_size[1])
+    command('xdotool', 'key', '--clearmodifiers', 'Escape')
+    until('Esc leaves schedule unchanged', lambda: geometry() == compact)
+    assert state() == saved, state()
+    # Insert a literal leading slash; slashes inside URLs/paths should stay ordinary.
+    command('xdotool', 'type', '--clearmodifiers', '--delay', '40', '--', '//tmp/x https://example.invalid/ ')
+    expected_prefix = prefix + '/tmp/x https://example.invalid/ '
+    until('literal slashes persisted', lambda: state()['draft']['text'] == expected_prefix)
+    expected = expected_prefix + pasted
+    print('PASS: slash commands, cancel, submit guard, and literal slashes', flush=True)
     clip = spawn(['xclip', '-selection', 'clipboard', '-in', '-quiet'], 'clipboard.log', stdin=sp.PIPE)
     clip.stdin.write(pasted.encode())
     clip.stdin.close()

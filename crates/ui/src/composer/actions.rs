@@ -73,6 +73,9 @@ impl Composer {
         if self.locked() || self.conflict {
             return;
         }
+        if self.slash_open && matches!(command, Command::Hide) {
+            self.close_slash(window, cx);
+        }
         self.next = Some(command);
         self.persist(window, cx);
         cx.notify();

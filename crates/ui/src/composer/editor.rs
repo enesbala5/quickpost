@@ -243,6 +243,10 @@ impl Composer {
     }
 
     pub(super) fn key(&mut self, stroke: &Keystroke, window: &mut Window, cx: &mut Context<Self>) {
+        if self.slash_open {
+            self.slash_key(stroke, window, cx);
+            return;
+        }
         let m = stroke.modifiers;
         let plain = !m.control && !m.alt && !m.platform && !m.shift;
         let ctrl = m.control && !m.alt && !m.platform;
@@ -262,6 +266,11 @@ impl Composer {
                 .is_some()
         {
             return; // Leave IME candidate / commit keystrokes with the editor.
+        }
+
+        if editor_focused && self.try_open_slash(stroke, window, cx) {
+            cx.stop_propagation();
+            return;
         }
 
         match key {

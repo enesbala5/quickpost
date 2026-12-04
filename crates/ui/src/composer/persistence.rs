@@ -85,7 +85,7 @@ impl Composer {
         self.conflict = false;
         self.save_timer = None;
         self.replace_editor(window, cx);
-        if self.screen != Screen::Compose {
+        if self.slash_open || self.screen != Screen::Compose {
             self.screen(Screen::Compose, window, cx);
         }
         self.refresh_status(window, cx);

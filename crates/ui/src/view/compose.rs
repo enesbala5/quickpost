@@ -17,6 +17,9 @@ use crate::{
 
 impl Composer {
     pub(super) fn compose(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        if self.slash_open {
+            return self.slash_palette(cx);
+        }
         let enabled = !self.locked() && !self.conflict;
         // The input owns caret movement, scrolling, selection, and platform IME.
         // Leave it writable while the clipboard worker holds a captured selection.
@@ -36,7 +39,7 @@ impl Composer {
             )
             .when(self.draft.text.is_empty(), |el| {
                 el.child(
-                    quiet("Ctrl+V to paste · Ctrl+O to attach an image")
+                    quiet("Ctrl+V to paste · Ctrl+O to attach · type / for commands")
                         .absolute()
                         .top(px(27.))
                         .left_0()
@@ -156,6 +159,83 @@ impl Composer {
         column().gap_1().child(body).child(chrome)
     }
 
+    fn slash_palette(&self, cx: &Context<Self>) -> Div {
+        let matches = self.slash_matches(cx);
+        let count = matches.len();
+        let start = self
+            .slash_selected
+            .saturating_sub(2)
+            .min(count.saturating_sub(5));
+        column()
+            .gap_2()
+            .when(!self.draft.text.is_empty(), |el| {
+                el.child(
+                    div()
+                        .text_color(rgb(MUTED))
+                        .text_sm()
+                        .line_clamp(2)
+                        .child(self.draft.text.clone()),
+                )
+            })
+            .child(
+                row()
+                    .w_full()
+                    .gap_2()
+                    .border_1()
+                    .border_color(rgba(RULE))
+                    .px_2()
+                    .py_1()
+                    .child("/")
+                    .child(
+                        Input::new(&self.slash_input)
+                            .appearance(false)
+                            .tab_index(0)
+                            .w_full(),
+                    ),
+            )
+            .child(if count == 0 {
+                column()
+                    .gap_2()
+                    .py_2()
+                    .child(quiet("No matching commands"))
+                    .child(quiet("Esc to close"))
+            } else {
+                column()
+                    .gap_0p5()
+                    .children(matches.iter().enumerate().skip(start).take(5).map(
+                        |(index, command)| {
+                            let selected = index == self.slash_selected;
+                            let name = command.name;
+                            let description = command.description;
+                            row()
+                                .id(("slash-command", index))
+                                .cursor_pointer()
+                                .hover(|el| el.bg(rgba(ACTIVE)))
+                                .w_full()
+                                .gap_3()
+                                .px_2()
+                                .py_1()
+                                .rounded_sm()
+                                .when(selected, |el| el.bg(rgba(ACTIVE)).text_color(rgb(INK)))
+                                .child(div().w(px(10.)).child(if selected { "›" } else { "" }))
+                                .child(div().w(px(105.)).child(format!("/{name}")))
+                                .child(quiet(description))
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.choose_slash(index, window, cx)
+                                }))
+                        },
+                    ))
+                    .child(
+                        row()
+                            .justify_between()
+                            .text_xs()
+                            .text_color(rgb(MUTED))
+                            .child(format!("{}/{}", self.slash_selected + 1, count))
+                            .child("↑ ↓ move · Enter choose · Esc close"),
+                    )
+            })
+    }
+
     fn shortcuts(&mut self, enabled: bool, cx: &Context<Self>) -> Div {
         fn entry(label: &'static str, keys: &'static str) -> Div {
             row()
@@ -200,6 +280,7 @@ impl Composer {
                         column()
                             .flex_1()
                             .gap_1p5()
+                            .child(shortcut("Commands / literal slash", "/ or //"))
                             .child(shortcut("New line", "Enter"))
                             .child(shortcut("Paste", "Ctrl V"))
                             .child(shortcut("Copy / reset", "Ctrl C"))
