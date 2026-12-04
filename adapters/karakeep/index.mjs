@@ -1,5 +1,8 @@
+import { closeSync, constants, fstatSync, openSync, readFileSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
+import { homedir } from 'node:os';
+import { isAbsolute, join } from 'node:path';
 import { isMain, serve } from './vendor/quickpost.mjs';
 
 function fail(code, message) {
@@ -27,10 +30,44 @@ function bookmark(text) {
   fail('invalid_input', 'Bookmark URLs must be absolute HTTP(S) URLs without embedded credentials.');
 }
 
+function settings(env) {
+  // Keep the server and credential together; never send a file key to an env override.
+  if (env.KARAKEEP_API_KEY !== undefined || env.KARAKEEP_SERVER_ADDR !== undefined) return env;
+  const dir = isAbsolute(env.QUICKPOST_HOME ?? '')
+    ? join(env.QUICKPOST_HOME, 'config')
+    : join(isAbsolute(env.XDG_CONFIG_HOME ?? '') ? env.XDG_CONFIG_HOME : join(homedir(), '.config'), 'quickpost');
+  let fd;
+  let content;
+  try {
+    fd = openSync(join(dir, 'karakeep.env'), constants.O_RDONLY | constants.O_NONBLOCK);
+    const stat = fstatSync(fd);
+    if (!stat.isFile() || (stat.mode & 0o077) !== 0) {
+      fail('configuration', 'Karakeep settings must be a private file (chmod 600 karakeep.env).');
+    }
+    content = readFileSync(fd, 'utf8');
+  } catch (error) {
+    if (error.code === 'ENOENT') return env;
+    if (error.code === 'configuration') throw error;
+    fail('configuration', 'Could not read karakeep.env. Check its permissions.');
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+  const result = {};
+  for (const line of content.split('\n').map(line => line.trim())) {
+    if (!line || line.startsWith('#')) continue;
+    const entry = /^(KARAKEEP_API_KEY|KARAKEEP_SERVER_ADDR)=(.*)$/.exec(line);
+    if (!entry || Object.hasOwn(result, entry[1])) {
+      fail('configuration', 'Use one unquoted KEY=value line per Karakeep setting in karakeep.env.');
+    }
+    result[entry[1]] = entry[2].trim();
+  }
+  return result;
+}
+
 function connection(env) {
   const key = env.KARAKEEP_API_KEY;
   if (!key || !/^[a-z\d._~+/=-]+$/i.test(key)) {
-    fail('configuration', 'Set KARAKEEP_API_KEY to a Karakeep API key.');
+    fail('configuration', 'Set KARAKEEP_API_KEY in karakeep.env or supply both Karakeep environment variables.');
   }
   const address = env.KARAKEEP_SERVER_ADDR;
   let origin;
@@ -89,7 +126,7 @@ export async function post(input) {
   if (input.media.length) fail('unsupported_media', 'Remove attachments before posting to Karakeep.');
   if (Object.hasOwn(input, 'schedule')) fail('unsupported_schedule', 'Remove the schedule before posting to Karakeep.');
   const payload = bookmark(input.text);
-  const config = connection(process.env);
+  const config = connection(settings(process.env));
 
   // Leave time to report uncertainty before the Quickpost host's 30s deadline.
   // Never retry or follow a redirect, even if the client received no response.

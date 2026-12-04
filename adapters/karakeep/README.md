@@ -6,7 +6,7 @@ A standalone Quickpost v1 publisher that saves the current draft as a **private 
 
 1. Install Quickpost and Node.js 18+. This directory is the standalone repo root; no package installation, MCP process, or parent Quickpost checkout is needed. Review a pinned checkout before linking: a linked command runs with your user's files and environment.
 2. In your Karakeep web UI, go to **Settings → API Keys** and generate a dedicated key for the account that should own the bookmarks. If scopes are available, grant **Bookmarks: Read & write** (`bookmarks:readwrite`); no lists, assets, or admin access is needed. Older servers may only offer full-access keys.
-3. Set `KARAKEEP_SERVER_ADDR` to your instance origin, e.g. `https://karakeep.example.com` (no `/api/v1`, query, or credentials). HTTPS is required except for local loopback HTTP. Supply `KARAKEEP_API_KEY` through a secret manager or an interactive shell, not CLI arguments, repository files, or logs. For example in Bash:
+3. For persistent settings, create `~/.config/quickpost/karakeep.env` with mode `0600` (`chmod 600`), outside the repository. Use two unquoted lines: `KARAKEEP_SERVER_ADDR=https://karakeep.example.com` and `KARAKEEP_API_KEY=your-key`. The adapter reads the file on each post; it is not sourced as shell code. The path honors an absolute `$XDG_CONFIG_HOME` (`quickpost/karakeep.env`) or an absolute `$QUICKPOST_HOME` (`config/karakeep.env`). This file stores the key in plaintext. Use your instance origin (no `/api/v1`, query, or credentials); HTTPS is required except for local loopback HTTP. For a secret manager or interactive shell instead, supply both environment variables (either one set bypasses the file). For example in Bash:
 
    ```bash
    export KARAKEEP_SERVER_ADDR=https://karakeep.example.com
@@ -14,7 +14,7 @@ A standalone Quickpost v1 publisher that saves the current draft as a **private 
    export KARAKEEP_API_KEY
    ```
 
-   The Quickpost CLI or desktop process invoking the adapter must inherit these variables. Restart a resident desktop process with the new environment if needed. The `default` destination uses the account of this key; there is no account lookup or fallback to the agent's MCP connection.
+   If using environment variables, the Quickpost CLI or desktop process invoking the adapter must inherit them. Restart a resident desktop process with the new environment if needed; edits to `karakeep.env` do not require a restart. The `default` destination uses the account of this key; there is no account lookup or fallback to the agent's MCP connection.
 4. From this directory, run `quickpost module link .`. Select the new Karakeep tab in the composer, or run `quickpost target select karakeep:karakeep:default`. Linking and selecting do not contact Karakeep. Compose a draft as usual; only **Post** (or `quickpost post`) submits it.
 
 ## What gets saved

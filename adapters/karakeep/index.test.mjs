@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { readFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createServer } from 'node:http';
 
 const directory = new URL('.', import.meta.url);
@@ -17,7 +19,9 @@ async function invoke(request, address, env = {}) {
   const [program, ...args] = manifest.command;
   const child = spawn(program, args, {
     cwd: directory, stdio: ['pipe', 'pipe', 'pipe'],
-    env: { PATH: process.env.PATH, KARAKEEP_SERVER_ADDR: address, KARAKEEP_API_KEY: key, ...env },
+    env: { PATH: process.env.PATH, ...(address === undefined ? {} : {
+      KARAKEEP_SERVER_ADDR: address, KARAKEEP_API_KEY: key,
+    }), ...env },
     timeout: 20_000,
   });
   let stdout = '', stderr = '';
@@ -64,6 +68,22 @@ for (const [name, text, payload] of [
     assert.deepEqual(calls, [{ method: 'POST', path: '/api/v1/bookmarks', authorization: `Bearer ${key}`, body: payload }]);
   });
 }
+
+test('reads a private settings file without mixing it with environment overrides', async t => {
+  const { calls, address } = await fixture(t, (_req, res) => res.writeHead(201).end(saved()));
+  const home = await mkdtemp(join(tmpdir(), 'quickpost-karakeep-'));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  await mkdir(join(home, 'config'));
+  const file = join(home, 'config', 'karakeep.env');
+  const env = { QUICKPOST_HOME: home };
+  await writeFile(file, `# Local settings\nKARAKEEP_SERVER_ADDR=${address}\nKARAKEEP_API_KEY=${key}\n`, { mode: 0o600 });
+  assert.equal((await invoke(envelope(), undefined, env)).ok, true);
+  assert.equal(calls[0].authorization, `Bearer ${key}`);
+  expectError(await invoke(envelope(), undefined, { ...env, KARAKEEP_SERVER_ADDR: address }), 'configuration');
+  await chmod(file, 0o644);
+  expectError(await invoke(envelope(), undefined, env), 'configuration');
+  assert.equal(calls.length, 1);
+});
 
 test('rejects invalid requests, unsupported operations and invalid configuration before HTTP', async t => {
   const { address, calls } = await fixture(t, (_req, res) => res.writeHead(500).end());
