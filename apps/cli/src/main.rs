@@ -114,11 +114,13 @@ mod tests {
                 "a; $(touch /tmp/no)",
                 "--replace",
             ],
-            vec!["quickpost", "draft", "show", "--json"],
-            vec!["quickpost", "draft", "set", "--text", "", "--clear-images"],
-            vec!["quickpost", "draft", "save"],
+            vec!["quickpost", "buffer", "show", "--json"],
+            vec!["quickpost", "buffer", "set", "--text", "", "--clear-images"],
+            vec!["quickpost", "run", "zernio", "draft"],
             vec![
                 "quickpost",
+                "run",
+                "zernio",
                 "post",
                 "--target",
                 "x",
@@ -140,6 +142,8 @@ mod tests {
     fn conflicting_schedule_flags_are_usage_errors() {
         assert!(Cli::try_parse_from([
             "quickpost",
+            "run",
+            "zernio",
             "post",
             "--schedule",
             "later",

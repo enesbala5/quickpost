@@ -62,7 +62,7 @@ pub(crate) fn execute(cli: Cli) -> Result<Value> {
             let mut draft = app.snapshot()?;
             if changes.any() || replace {
                 if nonempty(&draft) && !replace {
-                    bail!("compose prefill refused: draft is nonempty; use --replace to explicitly discard it, or draft set to edit it");
+                    bail!("compose prefill refused: draft is nonempty; use --replace to explicitly discard it, or buffer set to edit it");
                 }
                 // One revision-checked save: never reset then save across two commits.
                 if replace {
@@ -77,25 +77,65 @@ pub(crate) fn execute(cli: Cli) -> Result<Value> {
             )?;
             Ok(json!({"action": action, "draft": json!(draft)}))
         }
-        Command::Draft { command } => match command {
-            DraftCommand::Show => Ok(json!(app.snapshot()?)),
-            DraftCommand::Set(changes) => {
+        Command::Buffer { command } => match command {
+            BufferCommand::Show => Ok(json!(app.snapshot()?)),
+            BufferCommand::Set(changes) => {
                 let draft = app.snapshot()?;
                 if !changes.any() {
-                    bail!("draft set requires at least one field; see draft set --help");
+                    bail!("buffer set requires at least one field; see buffer set --help");
                 }
                 Ok(json!(app.save(changes.apply(&app, draft)?)?))
             }
-            DraftCommand::Reset => Ok(json!(app.reset(app.snapshot()?.revision)?)),
-            DraftCommand::Save => Ok(json!(app.submit(app.snapshot()?.revision, "draft")?)),
+            BufferCommand::Reset => Ok(json!(app.reset(app.snapshot()?.revision)?)),
         },
-        Command::Post { changes } => {
+        Command::Run {
+            connector,
+            method,
+            mut changes,
+        } => {
             let mut draft = app.snapshot()?;
-            if changes.any() {
-                draft = app.save(changes.apply(&app, draft)?)?;
+            let module = app
+                .modules()?
+                .into_iter()
+                .find(|m| m.id == connector && m.kind == "publisher")
+                .context("connector not linked")?;
+            let action = module
+                .methods
+                .iter()
+                .find(|m| m.id == method)
+                .context("unknown connector method; see module list")?;
+            if let Some(selector) = changes.target.take() {
+                let selector = if selector.contains(':') {
+                    selector
+                } else {
+                    format!("{connector}:{selector}")
+                };
+                app.select(&mut draft, &selector)?;
+                if draft.publisher != connector {
+                    bail!("target belongs to another connector");
+                }
+            } else if draft.publisher != connector
+                || !module.targets.iter().any(|t| {
+                    t.platform_id == draft.target.platform_id
+                        && t.account_id == draft.target.account_id
+                })
+            {
+                let [target] = module.targets.as_slice() else {
+                    bail!("specify --target for this connector");
+                };
+                app.select(
+                    &mut draft,
+                    &format!("{connector}:{}:{}", target.platform_id, target.account_id),
+                )?;
             }
-            // Deliberately no retries: an error may have an unknown remote outcome.
-            Ok(json!(app.submit(draft.revision, "post")?))
+            if !action.schedule
+                && (changes.schedule.is_some()
+                    || (!changes.clear_schedule && draft.schedule.is_some()))
+            {
+                bail!("action does not support scheduling; clear the schedule first");
+            }
+            let draft = app.save(changes.apply(&app, draft)?)?;
+            Ok(json!(app.submit(draft.revision, &method)?))
         }
         Command::Target { command } => match command {
             TargetCommand::List => {

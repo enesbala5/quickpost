@@ -164,7 +164,7 @@ impl Client<'_> {
 
 pub fn composer(visibility: Visibility) -> Result<&'static str> {
     if std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_none() {
-        bail!("composer visibility requires Hyprland; use draft/post commands headlessly");
+        bail!("composer visibility requires Hyprland; use buffer/run commands headlessly");
     }
     // Serialize both the initial launch and subsequent visibility transitions.
     let runtime = std::env::var_os("XDG_RUNTIME_DIR")

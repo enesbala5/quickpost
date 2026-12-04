@@ -11,7 +11,8 @@ Start with [the local example](../examples/local-publisher/) and [JS author SDK]
   "version": 1,
   "id": "my-publisher",
   "type": "publisher",
-  "methods": ["draft", "post"],
+  "name": "My Publisher",
+  "methods": [{"id":"post","label":"Post","schedule":true}, {"id":"draft","label":"Draft","schedule":true}],
   "command": ["node", "index.mjs"],
   "targets": [
     {"platformId": "x", "accountId": "personal", "label": "X", "accountLabel": "@example", "icon": "𝕏"}
@@ -21,7 +22,7 @@ Start with [the local example](../examples/local-publisher/) and [JS author SDK]
 
 Save this as `quickpost.json` alongside the executable/entrypoint. `quickpost module link /path/to/directory` trusts that local directory. The host runs the command with the module directory as its working directory, passing the argument vector literally (no shell). Use a program on PATH or an explicit `./script`. Declared targets appear in the composer and `quickpost target list`. Optional `limit` advertises a simple character limit suitable for a raw Unicode count; omit it for destinations with weighted URL/emoji rules. Optional `accountLabel` is a display name or handle for the composer; it does not affect routing. X and Karakeep have built-in brand icons; other destinations use text icons. Use `my-publisher:x:personal` when multiple modules offer the same destination.
 
-Publishers can declare `methods` as a nonempty list containing `"draft"`, `"post"`, or both. The composer only offers declared modes, and the host rejects undeclared methods before launching the module. For compatibility, omitting `methods` means both are supported. Local draft saving is independent of publisher methods.
+Declare actions in display order; the first is the default. Each needs a unique `id` and a nonempty `label`; `schedule` defaults to false. Omitted or empty `methods` means no runnable actions. `transform` and `status` are reserved IDs. For example, `{"id":"spawn","label":"Start agent"}` handles `quickpost run my-publisher spawn`. Return `{"status":"completed","reference":"job-id"}` for confirmed custom actions; the host preserves the buffer.
 
 ### One method per invocation
 
@@ -50,7 +51,7 @@ The process reads **one JSON envelope from stdin through EOF**, writes **one JSO
 | `post`, with schedule | Schedule remotely. Do not use a local timer or silently publish a past time. | `{"status":"scheduled","reference":"remote-id","at":"2030-04-12T07:00:00Z"}` (confirmed time with offset and reference required) |
 | `post`, not confirmed | Service accepted the request but publication/scheduling is not confirmed. | `{"status":"accepted","reference":"job-id"}` |
 
-Successful envelope: `{"ok":true,"result":{...}}`. On failure return `{"ok":false,"error":{"code":"configuration","message":"Set MY_PROVIDER_TOKEN."}}`. Use **`outcome_unknown`** when the request may have reached the destination, e.g. the connection broke after send. A malformed response or host crash during a post is also treated conservatively. An accepted/uncertain post protects the same draft revision against a second call. Reconcile at the provider before intentionally editing/resetting it. Only a confirmed `published`/`scheduled` clears the draft and plays a success animation. `reference`, `url`, and `at` are optional where not specifically required above.
+Successful envelope: `{"ok":true,"result":{...}}`. On failure return `{"ok":false,"error":{"code":"configuration","message":"Set MY_PROVIDER_TOKEN."}}`. Use **`outcome_unknown`** when the request may have reached the destination, e.g. the connection broke after send. A malformed response or host crash during a post is also treated conservatively. An accepted/uncertain action protects the same draft revision against a second call. Reconcile at the provider before intentionally editing/resetting it. Only a confirmed `published`/`scheduled` clears the draft and plays a success animation. `reference`, `url`, and `at` are optional where not specifically required above.
 
 ### Other module types
 
@@ -65,7 +66,7 @@ Successful envelope: `{"ok":true,"result":{...}}`. On failure return `{"ok":fals
 | --- | --- |
 | Local draft | `snapshot()`, `save(draft)`, `reset(revision)`, `import_image(&Path)`, `import_bytes(&[u8])`. Media are copied; `save` and `reset` check the working revision. Stale writes return `Conflict`. |
 | Destinations / modules | `modules()`, `link(dir)`, `unlink(id)`, `select(&mut draft, selector)` |
-| Submit | `submit(revision, "draft" | "post")`, `last_receipt()`. A shared operation lock serializes submissions and writes across processes. Never call potentially blocking provider code on the GPUI thread. |
+| Submit | `submit(revision, method_id)`, `last_receipt()`. A shared operation lock serializes submissions and writes across processes. Never call potentially blocking provider code on the GPUI thread. |
 | Extensions | `transform(id, &draft)` returns a preview; `status(id, &draft)` returns footer items. |
 
 See [the types](../crates/core/src/types.rs), [acceptance tests](../crates/core/tests/application.rs), and `quickpost --skill` for executable examples and the public CLI behavior.

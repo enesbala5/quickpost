@@ -89,7 +89,8 @@ karakeep = (root / 'adapters/karakeep').resolve()
 second_x = work / 'second-x'
 second_x.mkdir()
 (second_x / 'quickpost.json').write_text(json.dumps({
-    'version': 1, 'id': 'second-x', 'type': 'publisher', 'command': ['false'],
+    'version': 1, 'id': 'second-x', 'type': 'publisher', 'command': ['python3', 'fixture.py'],
+    'methods': [{'id':'spawn', 'label':'Start agent'}],
     'targets': [{'platformId': 'x', 'accountId': 'alternate', 'label': 'X', 'accountLabel': '@alternate'}],
 }))
 state_path = qp / 'state/state.json'
@@ -201,6 +202,11 @@ try:
         command('xdotool', 'mousemove', '--window', win, str(x), str(y), 'click', '1')
 
     compact = geometry()
+    command('xdotool', 'key', '--clearmodifiers', 'shift+Return')
+    until('Shift+Enter inserts exactly one newline', lambda: state()['draft']['text'] == '\n')
+    command('xdotool', 'key', '--clearmodifiers', 'BackSpace')
+    until('newline removed', lambda: state()['draft']['text'] == '')
+    print('PASS: Shift+Enter inserted one editable newline', flush=True)
     command('xdotool', 'key', '--clearmodifiers', 'alt+Left')
     until('Karakeep selected', lambda: state()['draft']['publisher'] == 'karakeep')
     command('xdotool', 'type', '--clearmodifiers', '--delay', '40', '--', '/targets')
@@ -211,6 +217,7 @@ try:
     until('selected named X account with the keyboard',
           lambda: state()['draft']['publisher'] == 'local-publisher')
     assert state()['draft']['text'] == '', state()
+    time.sleep(0.4)  # Selection is persisted before the compose screen repaints.
     print('PASS: /targets opens named destinations; arrows and Enter select without sending', flush=True)
     click(145, compact[1] - 26)
     time.sleep(0.2)
@@ -414,7 +421,7 @@ try:
     print('PASS: focus loss and a non-Esc key left the composer open; Esc retained the edit and media', flush=True)
 
     at = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=1)).isoformat(timespec='seconds')
-    output = command(str(cli), '--json', 'draft', 'set', '--schedule', at)
+    output = command(str(cli), '--json', 'buffer', 'set', '--schedule', at)
     (work / 'cli-schedule.json').write_text(output)
     scheduled_draft = state()['draft']
     assert scheduled_draft['schedule']['at'] == at, scheduled_draft
@@ -444,6 +451,17 @@ try:
     until('scheduled receipt auto-close', lambda: ui.poll() is not None, 12)
     assert ui.returncode == 0, ui.returncode
     print('PASS: CLI-set future schedule survived UI restart; scheduled receipt, cleared draft, clean auto-close', flush=True)
+    (second_x / 'fixture.py').write_text(
+        "import json,sys\nr=json.load(sys.stdin)\nassert r['method']=='spawn'\n"
+        "print(json.dumps({'ok':True,'result':{'status':'completed','reference':'fixture-job'}}))\n")
+    command(str(cli), 'buffer', 'set', '--target', 'second-x:x:alternate', '--text', 'offline task')
+    ui = spawn([str(binary)], 'ui-custom.log', cwd=str(root))
+    win = until('custom action composer', window, 45)
+    focus_composer()
+    command('xdotool', 'key', '--clearmodifiers', 'ctrl+Return')
+    until('custom action receipt', lambda: (state().get('last_receipt') or {}).get('reference') == 'fixture-job')
+    assert state()['draft']['text'] == 'offline task'
+    print('PASS: single-action spawn connector ran offline and preserved the buffer', flush=True)
 except Exception as error:
     print(f'FAIL: {error}', file=sys.stderr)
     sys.exit(1)

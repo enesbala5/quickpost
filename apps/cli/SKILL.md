@@ -8,8 +8,8 @@ flags. `quickpost --skill` prints this manual without opening state or a display
 ## Commands
 
 - `quickpost compose [--text TEXT] [--image PATH ...] [--target SELECTOR] [--schedule TIME] [--replace]`
-- `quickpost draft show|set|reset|save` (`set` takes the same content flags)
-- `quickpost post [--target SELECTOR] [--schedule TIME] [--text TEXT] [--image PATH ...]`
+- `quickpost buffer show|set|reset` (`set` takes the same content flags)
+- `quickpost run CONNECTOR METHOD [--target SELECTOR] [--schedule TIME] [--text TEXT] [--image PATH ...]`
 - `quickpost target list|select SELECTOR`; `quickpost module list|link DIRECTORY|unlink ID`
 - `quickpost transform ID [--apply]`; `quickpost status ID`; `quickpost receipt`
 
@@ -21,8 +21,8 @@ its normal XDG directories. Never point tests at your real state.
 
 ## Local editing and safe prefill
 
-`draft show` returns text, managed image paths, publisher, target, optional
-schedule and revision. `draft set` updates only supplied fields: `--text` replaces
+`buffer show` returns text, managed image paths, publisher, target, optional
+schedule and revision. `buffer set` updates only supplied fields: `--text` replaces
 text verbatim, repeated `--image PATH` imports managed copies and appends them,
 `--clear-images` removes attachments before adding new ones, `--schedule TIME`
 sets intent and `--clear-schedule` removes it. `--text ''` clears text. Set with
@@ -35,7 +35,7 @@ explicit. `--replace` discards those contents before applying supplied fields;
 it preserves the selected publisher/target unless `--target` changes it.
 Replacement is one revision-checked save, not a reset/save pair. Selection alone
 is not considered nonempty. Prefill is committed BEFORE launch/focus, so a
-launch failure leaves it saved: inspect `draft show`, then retry plain `compose`
+launch failure leaves it saved: inspect `buffer show`, then retry plain `compose`
 without reapplying the prefill. Compose NEVER publishes.
 
 Hyprland launch/focus matches the exact `quickpost` app ID, not a title. A runtime
@@ -44,7 +44,7 @@ the resident window or starts it if needed. `toggle` parks a shown window and
 restores a parked one. The UI rereads shared revisions when focused; no text
 travels in a shell command, compositor exec request or ad-hoc IPC message.
 
-`draft reset` explicitly clears the local draft through core, using its current
+`buffer reset` explicitly clears the local draft through core, using its current
 revision; it never deletes your original image files. Concurrent edits fail
 rather than silently overwriting a newer draft. Inspect and deliberately reapply
 changes after a conflict; do not blindly retry a submission.
@@ -70,18 +70,20 @@ items (text and tone) without saving or posting.
 
 ## Explicit submission and receipts
 
-`draft save` invokes ONLY the selected provider's `draft` method. It is an
+`run CONNECTOR METHOD` runs only an action declared in `module list`. For example, `run karakeep save` creates a private bookmark and retains the local buffer on `completed`. Supply `--target` if the connector has several destinations and none is selected.
+
+`run zernio draft` invokes ONLY Zernio's `draft` method. It is an
 explicit save-to-provider action, not local autosave; a schedule records intent
 and must not enqueue a post. No compose/set/reset/target command calls a provider
 submission method.
 
-`post` invokes the selected provider's `post` method on the current revision.
+`run zernio post` invokes Zernio's `post` method on the current revision.
 Optional field changes are saved first, so provider failures preserve the
 intended draft. Without a schedule it publishes now; with one it schedules
 remotely. TIME is an RFC 3339 instant with explicit offset, for example
 `2030-04-12T09:00:00+02:00`. Core/provider reject invalid or past times rather
 than treating them as publish-now. Scheduling must not require Quickpost to
-remain running. `post --clear-schedule` explicitly removes an existing schedule
+remain running. `run zernio post --clear-schedule` explicitly removes an existing schedule
 and then publishes now. Never use this as a speculative validation command.
 
 A receipt has `status` and optional `reference`, `url`, `at`. Only confirmed
@@ -116,11 +118,11 @@ Do not retry `post` automatically, even when its error looks transient.
 ## Headless examples (post is deliberately explicit)
 
 ```sh
-quickpost draft show --json
-quickpost draft set --target x --text 'Shipped it' --image './before and after.png' --json
+quickpost buffer show --json
+quickpost buffer set --target x --text 'Shipped it' --image './before and after.png' --json
 quickpost transform example --json          # preview only
-quickpost draft save --json                 # explicit provider draft, never post
-quickpost post --schedule '2030-04-12T09:00:00+02:00' --json
+quickpost run zernio draft --json                 # explicit provider draft, never post
+quickpost run zernio post --schedule '2030-04-12T09:00:00+02:00' --json
 quickpost receipt --json
 ```
 

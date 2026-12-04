@@ -27,11 +27,11 @@ qp="$bin/quickpost"
 for id in local-publisher trim-text char-count; do "$qp" module link "examples/$id" >/dev/null; done
 "$qp" target select local-publisher:x:default >/dev/null
 if (( headless )); then
-  "$qp" draft set --text '  An offline test post.  ' >/dev/null
+  "$qp" buffer set --text '  An offline test post.  ' >/dev/null
   "$qp" transform trim-text --apply >/dev/null
   "$qp" status char-count --json
-  "$qp" draft save --json
-  "$qp" post --json
+  "$qp" run local-publisher draft --json
+  "$qp" run local-publisher post --json
 else
   # Launch directly: never focus another user's or a live-configured popup.
   "$bin/quickpost-ui"

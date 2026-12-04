@@ -1,6 +1,6 @@
 # Quickpost JS module SDK
 
-Write ordinary async functions, then pass them to `serve` to expose the Quickpost v1 stdin/stdout protocol. This is the normal module-author workflow; `serve` validates the request, invokes the method, validates its result, and writes one response envelope.
+Declare connector actions in `quickpost.json`, e.g. `"methods":[{"id":"save","label":"Save"}]`. Return `{status:"completed"}` for a confirmed custom action. Write ordinary async functions, then pass them to `serve` to expose the Quickpost v1 stdin/stdout protocol. This is the normal module-author workflow; `serve` validates the request, invokes the method, validates its result, and writes one response envelope.
 
 ```js
 // examples/local-publisher/index.mjs

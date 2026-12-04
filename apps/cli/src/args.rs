@@ -6,7 +6,7 @@ use std::path::PathBuf;
     name = "quickpost",
     version,
     about = "Compose locally or explicitly submit a Quickpost draft",
-    after_help = "Commands: compose, toggle, draft show/set/reset/save, post, target list/select, module list/link/unlink, transform, status, receipt.\nUse --skill for the complete automation and safety manual."
+    after_help = "Commands: compose, toggle, buffer show/set/reset, run <connector> <method>, target list/select, module list/link/unlink, transform, status, receipt.\nUse --skill for the complete automation and safety manual."
 )]
 pub(crate) struct Cli {
     /// Print the installed automation manual without opening state or a GUI
@@ -33,13 +33,15 @@ pub(crate) enum Command {
     Toggle,
     #[command(hide = true)]
     Hide,
-    /// Inspect/edit the local draft or explicitly save it to its provider
-    Draft {
+    /// Inspect or edit the local buffer without running a connector
+    Buffer {
         #[command(subcommand)]
-        command: DraftCommand,
+        command: BufferCommand,
     },
-    /// Explicitly publish now, or schedule remotely; works without a GUI
-    Post {
+    /// Run a declared connector action without opening the GUI
+    Run {
+        connector: String,
+        method: String,
         #[command(flatten)]
         changes: Changes,
     },
@@ -66,15 +68,13 @@ pub(crate) enum Command {
 }
 
 #[derive(Debug, Subcommand)]
-pub(crate) enum DraftCommand {
+pub(crate) enum BufferCommand {
     /// Show the local draft and revision
     Show,
     /// Update supplied fields; append images unless --clear-images is given
     Set(Changes),
     /// Explicitly reset the local draft at its current revision
     Reset,
-    /// Explicitly invoke the selected provider's draft method (never posts)
-    Save,
 }
 
 #[derive(Debug, Subcommand)]
