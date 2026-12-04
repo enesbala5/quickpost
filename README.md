@@ -2,6 +2,10 @@
 
 A keyboard-first GPUI composer for Hyprland. Open it, type a thought or paste a screenshot, then post now or schedule without opening a feed. The CLI uses the same draft and publisher functions and can do everything headlessly except open the window. No background scheduler, account setup UI or custom backend.
 
+## Install on NixOS
+
+Run `nix run github:enesbala5/quickpost -- --help` or [install with Home Manager](docs/nix.md) to configure adapters and runtime credentials declaratively.
+
 ## Try it without a social account
 
 ```sh

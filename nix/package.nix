@@ -51,6 +51,8 @@ rustPlatform.buildRustPackage {
   nativeBuildInputs = [ pkg-config cmake ninja perl python3 clang makeWrapper nodejs ];
   # Ninja is needed by CMake dependencies, not as the workspace build phase.
   dontUseNinjaBuild = true;
+  dontUseNinjaCheck = true;
+  dontUseNinjaInstall = true;
   buildInputs = runtimeLibraries;
   LIBCLANG_PATH = "${lib.getLib llvmPackages.libclang}/lib";
 
