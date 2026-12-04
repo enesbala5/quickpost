@@ -14,7 +14,7 @@ const WIDTH: f32 = 32.;
 const HEIGHT: f32 = 24.;
 const ICON_SIZE: f32 = 12.;
 const X: &str = "quickpost/x.svg";
-const THREADS: &str = "quickpost/threads.svg";
+const KARAKEEP: &str = "quickpost/karakeep.svg";
 
 pub(crate) struct Assets;
 
@@ -22,7 +22,7 @@ impl AssetSource for Assets {
     fn load(&self, path: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
         let bytes: &[u8] = match path {
             X => include_bytes!("../../assets/x.svg"),
-            THREADS => include_bytes!("../../assets/threads.svg"),
+            KARAKEEP => include_bytes!("../../assets/karakeep.svg"),
             _ => return gpui_component_assets::Assets.load(path),
         };
         Ok(Some(Cow::Borrowed(bytes)))
@@ -31,7 +31,7 @@ impl AssetSource for Assets {
     fn list(&self, path: &str) -> gpui::Result<Vec<SharedString>> {
         let mut paths = gpui_component_assets::Assets.list(path)?;
         paths.extend(
-            [X, THREADS]
+            [X, KARAKEEP]
                 .into_iter()
                 .filter(|name| name.starts_with(path))
                 .map(Into::into),
@@ -120,11 +120,15 @@ impl Composer {
                     let selector = choice.selector();
                     let tooltip = SharedString::from(format!(
                         "{} · {} / {}",
-                        choice.destination.label, choice.publisher, choice.destination.account_id
+                        choice.destination.label,
+                        choice.provider_label(),
+                        choice
+                            .account_label()
+                            .unwrap_or(&choice.destination.account_id)
                     ));
                     let asset = match choice.destination.platform_id.as_str() {
                         "x" => Some(X),
-                        "threads" => Some(THREADS),
+                        "karakeep" => Some(KARAKEEP),
                         _ => None,
                     };
                     let icon = div()

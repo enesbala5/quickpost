@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "id": "karakeep",
+  "type": "publisher",
+  "methods": ["post"],
+  "command": ["node", "index.mjs"],
+  "targets": [
+    { "platformId": "karakeep", "accountId": "default", "label": "Karakeep (private)", "icon": "🔖" }
+  ]
+}
