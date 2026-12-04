@@ -1,7 +1,7 @@
 //! Uninterrupted writing surface, thumbnails, and the footer.
 use gpui::{
-    Context, Div, HighlightStyle, InteractiveElement, ObjectFit, ParentElement, Stateful,
-    StatefulInteractiveElement, Styled, StyledImage, StyledText, Window, div, img,
+    Context, Div, HighlightStyle, InteractiveElement, MouseButton, ObjectFit, ParentElement,
+    Stateful, StatefulInteractiveElement, Styled, StyledImage, StyledText, Window, div, img,
     prelude::FluentBuilder, px, rgb, rgba,
 };
 use gpui_component::input::Input;
@@ -74,6 +74,12 @@ impl Composer {
             .relative()
             .w_full()
             .overflow_hidden()
+            .when(!self.slash_open, |el| {
+                el.min_h(px(6. * 23.)).on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, window, cx| this.focus_editor(window, cx)),
+                )
+            })
             .when(self.draft.text.is_empty(), |el| {
                 el.child(destination_placeholder(mode, target))
             })
@@ -86,7 +92,7 @@ impl Composer {
                     .text_size(px(15.5))
                     .line_height(px(23.)),
             )
-            .when(self.draft.text.is_empty(), |el| {
+            .when(self.draft.text.is_empty() && !self.slash_open, |el| {
                 el.child(
                     quiet("Ctrl+V to paste · Ctrl+O to attach · type / for commands")
                         .absolute()
@@ -95,6 +101,17 @@ impl Composer {
                         .text_color(rgb(PLACEHOLDER)),
                 )
             });
+        if self.slash_open {
+            let editor = editor.child(div().absolute().inset_0().on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, window, cx| this.close_slash(window, cx)),
+            ));
+            return column()
+                .gap_2()
+                .child(column().child(editor))
+                .child(self.slash_palette(cx));
+        }
+
         let media = self.draft.media.clone();
         let thumbs = (!media.is_empty()).then(|| self.thumbnails(&media, true, cx));
         let scheduled = self
@@ -113,7 +130,44 @@ impl Composer {
             )
         });
 
-        let channels = self.channels(targets, window, cx);
+        let account_picker = target.and_then(|current| {
+            let multiple = targets
+                .iter()
+                .filter(|choice| choice.destination.platform_id == current.destination.platform_id)
+                .take(2)
+                .count()
+                > 1;
+            if !multiple && current.account_label().is_none() {
+                return None;
+            }
+            let label = current
+                .account_label()
+                .map(str::to_owned)
+                .unwrap_or_else(|| {
+                    if current.destination.account_id == "default" {
+                        current.provider_label()
+                    } else {
+                        current.destination.account_id.clone()
+                    }
+                });
+            Some(
+                self.control(
+                    "account-picker",
+                    row()
+                        .min_w_0()
+                        .gap_1()
+                        .child(div().truncate().child(label))
+                        .child(div().flex_shrink_0().child("▾")),
+                    false,
+                    enabled,
+                    cx,
+                    Self::open_accounts,
+                )
+                .flex_shrink_0()
+                .max_w(px(130.)),
+            )
+        });
+        let channels = self.channels(&targets, window, cx);
         let can_switch_mode = self.can_switch_mode();
         let mode_switch = mode.filter(|_| can_switch_mode).map(|mode| {
             self.control(
@@ -144,6 +198,7 @@ impl Composer {
                     .min_w_0()
                     .overflow_x_scroll()
                     .children(channels)
+                    .children(account_picker)
                     .children(mode_switch),
             )
             .children(
@@ -209,7 +264,7 @@ impl Composer {
         column().gap_1().child(body).child(chrome)
     }
 
-    pub(super) fn slash_palette(&self, cx: &Context<Self>) -> (Div, Div) {
+    fn slash_palette(&self, cx: &Context<Self>) -> Div {
         const VISIBLE_ROWS: usize = 5;
         const ROW_HEIGHT: f32 = 28.;
         const ROW_GAP: f32 = 2.;
@@ -220,44 +275,12 @@ impl Composer {
             .slash_selected
             .saturating_sub(VISIBLE_ROWS / 2)
             .min(count.saturating_sub(VISIBLE_ROWS));
-        // Reserve every row even when filtered out so typing never resizes the popup.
-        let results = column()
-            .h(px(
-                ROW_HEIGHT * VISIBLE_ROWS as f32 + ROW_GAP * (VISIBLE_ROWS - 1) as f32
-            ))
-            .gap(px(ROW_GAP));
-        let body = column()
-            .gap_2()
-            .when(!self.draft.text.is_empty(), |el| {
-                el.child(
-                    div()
-                        .text_color(rgb(MUTED))
-                        .text_sm()
-                        .line_clamp(2)
-                        .child(self.draft.text.clone()),
-                )
-            })
+        column()
+            .gap_1()
             .child(
-                row()
-                    .w_full()
-                    .gap_2()
-                    .border_1()
-                    .border_color(rgba(RULE))
-                    .px_2()
-                    .py_1()
-                    .child("/")
-                    .child(
-                        Input::new(&self.slash_input)
-                            .appearance(false)
-                            .tab_index(0)
-                            .w_full(),
-                    ),
-            )
-            .child(
-                results
-                    .when(count == 0, |el| {
-                        el.child(quiet("No matching commands").py_2())
-                    })
+                column()
+                    .gap(px(ROW_GAP))
+                    .when(count == 0, |el| el.child(quiet("No matching commands")))
                     .children(
                         matches
                             .iter()
@@ -293,18 +316,40 @@ impl Composer {
                                     }))
                             }),
                     ),
-            );
-        let footer = row()
-            .justify_between()
-            .text_xs()
-            .text_color(rgb(MUTED))
-            .child(format!(
-                "{}/{}",
-                (self.slash_selected + 1).min(count),
-                count
-            ))
-            .child("↑ ↓ move · Enter choose · Esc close");
-        (body, footer)
+            )
+            .child(
+                row()
+                    .justify_between()
+                    .gap_2()
+                    .text_xs()
+                    .text_color(rgb(MUTED))
+                    .child(
+                        row()
+                            .flex_1()
+                            .min_w_0()
+                            .gap_2()
+                            .child(format!(
+                                "{}/{}",
+                                (self.slash_selected + 1).min(count),
+                                count
+                            ))
+                            .child("/")
+                            .child(
+                                Input::new(&self.slash_input)
+                                    .appearance(false)
+                                    .flex_1()
+                                    .min_w_0()
+                                    .p_0()
+                                    .text_xs()
+                                    .h(px(20.)),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .child("↑ ↓ move · Enter choose · Esc close"),
+                    ),
+            )
     }
 
     fn shortcuts(&mut self, enabled: bool, cx: &Context<Self>) -> Div {
@@ -365,7 +410,7 @@ impl Composer {
                             .when(self.mode().is_some(), |el| {
                                 el.child(shortcut("Send", "Ctrl ↵"))
                             })
-                            .child(shortcut("Switch channel", "Alt ← / →"))
+                            .child(shortcut("Next / previous platform", "Ctrl (⇧) Tab"))
                             .child(shortcut("Move focus", "Tab"))
                             .child(shortcut("Close shortcuts", "Esc"))
                             .child(tools.py_1().text_color(rgb(INK))),

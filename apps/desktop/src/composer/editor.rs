@@ -19,7 +19,7 @@ impl Composer {
     ) -> (Entity<InputState>, Subscription) {
         let editor = cx.new(|cx| {
             InputState::new(window, cx)
-                .auto_grow(6, 18)
+                .auto_grow(1, 18)
                 .default_value(text.to_owned())
         });
         let change = cx.subscribe_in(&editor, window, |this, input, event, window, cx| {
@@ -250,9 +250,13 @@ impl Composer {
         let plain = !m.control && !m.alt && !m.platform && !m.shift;
         let ctrl = m.control && !m.alt && !m.platform;
         let key = stroke.key.as_str();
+        let arrow = matches!(key, "up" | "down" | "left" | "right");
         if self.image_preview.is_some() {
             if key == "escape" && plain {
                 self.escape(window, cx);
+                cx.stop_propagation();
+            } else if arrow && plain {
+                window.focus_next();
                 cx.stop_propagation();
             }
             return;
@@ -268,6 +272,56 @@ impl Composer {
         }
 
         if editor_focused && self.try_open_slash(stroke, window, cx) {
+            cx.stop_propagation();
+            return;
+        }
+
+        let time_focused = self.screen == Screen::Schedule
+            && self.time.read(cx).focus_handle(cx).is_focused(window);
+        if plain && self.screen == Screen::Schedule && self.calendar_focus.is_focused(window) {
+            let offset = match key {
+                "left" => -1,
+                "right" => 1,
+                "up" => -7,
+                "down" => 7,
+                _ => 0,
+            };
+            if offset != 0 {
+                self.move_day(offset, window, cx);
+                cx.stop_propagation();
+                return;
+            }
+            if key == "enter" {
+                self.time.update(cx, |input, cx| input.focus(window, cx));
+                cx.stop_propagation();
+                return;
+            }
+        }
+        if arrow && plain && !editor_focused && self.success.is_none() {
+            // Keep the time field's caret and IME navigation intact.
+            if time_focused
+                && (matches!(key, "left" | "right")
+                    || self
+                        .time
+                        .update(cx, |input, cx| input.marked_text_range(window, cx))
+                        .is_some())
+            {
+                return;
+            }
+            if matches!(key, "up" | "left") {
+                window.focus_prev();
+            } else {
+                window.focus_next();
+            }
+            if self.screen == Screen::Targets
+                && let Some(index) = self.picker_targets().iter().position(|target| {
+                    self.controls
+                        .get(&format!("target-{}", target.selector()))
+                        .is_some_and(|focus| focus.is_focused(window))
+                })
+            {
+                self.target_scroll.scroll_to_item(index);
+            }
             cx.stop_propagation();
             return;
         }
@@ -297,14 +351,11 @@ impl Composer {
                 self.cycle_mode(window, cx);
             }
             "tab"
-                if m.control
-                    && !m.shift
-                    && !m.alt
-                    && !m.platform
+                if ctrl
                     && matches!(self.screen, Screen::Compose | Screen::Targets)
                     && !self.locked() =>
             {
-                self.step_target(1, window, cx);
+                self.step_target(if m.shift { -1 } else { 1 }, window, cx);
             }
             "left" | "right"
                 if m.alt

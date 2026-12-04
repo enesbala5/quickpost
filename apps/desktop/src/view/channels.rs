@@ -1,4 +1,4 @@
-//! Icon-only destination tabs with a sliding selection pill.
+//! Platform tabs with a sliding selection pill.
 use std::{borrow::Cow, time::Instant};
 
 use gpui::{
@@ -60,13 +60,12 @@ impl ChannelMotion {
 impl Composer {
     pub(super) fn channels(
         &mut self,
-        targets: Vec<TargetChoice>,
+        targets: &[TargetChoice],
         window: &mut Window,
         cx: &Context<Self>,
     ) -> Option<Div> {
-        let active = targets
-            .iter()
-            .position(|target| target.matches(&self.draft));
+        let tabs = self.platform_choices(targets);
+        let active = tabs.iter().position(|target| target.matches(&self.draft));
         let offset = active.map(|index| {
             let now = Instant::now();
             let to = index as f32 * WIDTH;
@@ -115,7 +114,7 @@ impl Composer {
                         .rounded_full()
                         .bg(rgba(RULE))
                 }))
-                .children(targets.into_iter().enumerate().map(|(index, choice)| {
+                .children(tabs.into_iter().enumerate().map(|(index, choice)| {
                     let selected = Some(index) == active;
                     let selector = choice.selector();
                     let tooltip = SharedString::from(format!(
@@ -145,7 +144,7 @@ impl Composer {
                         })
                         .when(asset.is_none(), |el| el.child(choice.icon_label()));
                     self.control(
-                        format!("channel-{selector}"),
+                        format!("channel-{}", choice.destination.platform_id),
                         icon,
                         false,
                         enabled,

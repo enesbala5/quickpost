@@ -12,7 +12,7 @@ use std::{
 };
 
 use anyhow::Result;
-use gpui::{AppContext, Context, Entity, FocusHandle, Subscription, Task, Window};
+use gpui::{AppContext, Context, Entity, FocusHandle, ScrollHandle, Subscription, Task, Window};
 use gpui_component::{
     calendar::{CalendarEvent, CalendarState},
     input::InputState,
@@ -159,6 +159,10 @@ pub struct Composer {
     pub status_items: Vec<FooterItem>,
     pub status_error: Option<String>,
     pub controls: HashMap<String, FocusHandle>,
+    pub target_scroll: ScrollHandle,
+    pub account_platform: Option<String>,
+    platform_accounts: HashMap<String, String>,
+    pub calendar_focus: FocusHandle,
     pub channel_motion: Option<crate::view::ChannelMotion>,
     pub pane_focus: FocusHandle,
     pub save_failed: bool,
@@ -265,6 +269,10 @@ impl Composer {
             status_items: Vec::new(),
             status_error: None,
             controls: HashMap::new(),
+            target_scroll: ScrollHandle::new(),
+            account_platform: None,
+            platform_accounts: HashMap::new(),
+            calendar_focus: cx.focus_handle().tab_index(0).tab_stop(true),
             channel_motion: None,
             pane_focus,
             save_failed: false,
@@ -294,6 +302,46 @@ impl Composer {
             .collect()
     }
 
+    pub fn platform_choices<'a>(&self, targets: &'a [TargetChoice]) -> Vec<&'a TargetChoice> {
+        let mut choices = Vec::new();
+        for target in targets {
+            let platform = &target.destination.platform_id;
+            if choices
+                .iter()
+                .any(|choice: &&TargetChoice| &choice.destination.platform_id == platform)
+            {
+                continue;
+            }
+            let active = targets
+                .iter()
+                .filter(|choice| &choice.destination.platform_id == platform)
+                .find(|choice| choice.matches(&self.draft));
+            let remembered = self
+                .platform_accounts
+                .get(platform)
+                .and_then(|selector| targets.iter().find(|choice| choice.selector() == *selector));
+            choices.push(active.or(remembered).unwrap_or(target));
+        }
+        choices
+    }
+
+    pub fn picker_targets(&self) -> Vec<TargetChoice> {
+        self.targets()
+            .into_iter()
+            .filter(|choice| {
+                self.account_platform
+                    .as_ref()
+                    .is_none_or(|platform| &choice.destination.platform_id == platform)
+            })
+            .collect()
+    }
+
+    pub fn open_accounts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let platform = self.draft.target.platform_id.clone();
+        self.screen(Screen::Targets, window, cx);
+        self.account_platform = Some(platform);
+    }
+
     pub fn target(&self) -> Option<TargetChoice> {
         self.targets()
             .into_iter()
@@ -314,6 +362,7 @@ impl Composer {
     pub fn screen(&mut self, screen: Screen, window: &mut Window, cx: &mut Context<Self>) {
         self.slash_open = false;
         self.screen = screen;
+        self.account_platform = None;
         self.image_preview = None;
         if self.screen != Screen::Preview {
             self.preview = None;

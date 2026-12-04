@@ -17,7 +17,7 @@ impl Composer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> (Entity<InputState>, Subscription) {
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Find a command…"));
+        let input = cx.new(|cx| InputState::new(window, cx));
         let change = cx.subscribe(&input, |this, _, event, cx| {
             if matches!(event, InputEvent::Change) {
                 this.slash_selected = 0;
@@ -70,7 +70,7 @@ impl Composer {
         at_boundary
     }
 
-    pub(super) fn close_slash(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn close_slash(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.slash_open = false;
         self.focus_editor(window, cx);
         cx.notify();

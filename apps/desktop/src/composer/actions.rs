@@ -32,6 +32,12 @@ impl Composer {
                 match result {
                     Ok((publisher, target)) => {
                         if target != this.draft.target || publisher != this.draft.publisher {
+                            if let Some(previous) = this.target() {
+                                this.platform_accounts.insert(
+                                    previous.destination.platform_id.clone(),
+                                    previous.selector(),
+                                );
+                            }
                             this.draft.publisher = publisher;
                             this.draft.target = target;
                             this.changed(window, cx);
@@ -50,7 +56,8 @@ impl Composer {
     }
 
     pub(super) fn step_target(&mut self, step: isize, window: &mut Window, cx: &mut Context<Self>) {
-        let choices = self.targets();
+        let targets = self.targets();
+        let choices = self.platform_choices(&targets);
         let len = choices.len() as isize;
         if len == 0 {
             self.screen(Screen::Targets, window, cx);
@@ -59,6 +66,9 @@ impl Composer {
         let current = choices
             .iter()
             .position(|choice| choice.matches(&self.draft));
+        if len == 1 && current.is_some() {
+            return;
+        }
         let idx = current.map_or(if step > 0 { 0 } else { len - 1 }, |i| {
             (i as isize + step).rem_euclid(len)
         });

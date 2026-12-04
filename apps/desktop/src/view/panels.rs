@@ -1,18 +1,23 @@
 //! Temporary sheets for destinations, scheduling, reset, and modules.
 use gpui::{
     Context, Div, InteractiveElement, ParentElement, Stateful, StatefulInteractiveElement, Styled,
-    div, prelude::FluentBuilder, px,
+    div, prelude::FluentBuilder, px, rgba,
 };
 use gpui_component::{Sizable, calendar::Calendar, input::Input};
 
-use super::{column, quiet, row, title};
+use super::{FOCUS, column, quiet, row, title};
 use crate::composer::{Command, Composer, Mode, Screen};
 
 impl Composer {
     pub(super) fn target_picker(&mut self, cx: &Context<Self>) -> Div {
-        let targets = self.targets();
+        let targets = self.picker_targets();
         let enabled = !self.locked() && !self.conflict;
-        let mut body = column().gap_3().child(title("Destination"));
+        let heading = if self.account_platform.is_some() {
+            "Choose account"
+        } else {
+            "Destination"
+        };
+        let mut body = column().gap_3().child(title(heading));
         if targets.is_empty() {
             body = body.child(quiet(
                 "No configured targets. Link a publisher with quickpost module link.",
@@ -23,6 +28,7 @@ impl Composer {
                     .id("configured-targets")
                     .max_h(px(240.))
                     .overflow_y_scroll()
+                    .track_scroll(&self.target_scroll.clone())
                     .gap_1()
                     .children(targets.into_iter().map(|choice| {
                         let selector = choice.selector();
@@ -55,7 +61,7 @@ impl Composer {
             );
         }
         body.child(self.back("targets-back", "Esc Back", cx))
-            .child(quiet("Tab  Browse accounts     Enter  Select"))
+            .child(quiet("↑ ↓ Browse accounts · Enter Select"))
     }
 
     pub(super) fn schedule_picker(&mut self, cx: &Context<Self>) -> Div {
@@ -81,7 +87,15 @@ impl Composer {
                 row()
                     .items_start()
                     .gap_6()
-                    .child(Calendar::new(&self.calendar).small())
+                    .child(
+                        column()
+                            .id("schedule-calendar")
+                            .track_focus(&self.calendar_focus)
+                            .rounded_sm()
+                            .focus(|el| el.bg(rgba(FOCUS)))
+                            .child(Calendar::new(&self.calendar).small())
+                            .child(quiet("Arrows move date · Enter edit time")),
+                    )
                     .child(
                         column()
                             .flex_1()
