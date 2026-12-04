@@ -15,6 +15,6 @@
         inherit quickpost;
       });
 
-      homeManagerModules.default = ./nix/home.nix;
+      homeManagerModules.default = import ./nix/home.nix self;
     };
 }
