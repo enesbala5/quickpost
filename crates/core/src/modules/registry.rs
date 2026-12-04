@@ -18,8 +18,8 @@ const MANIFEST_LIMIT: usize = 64 * 1024;
 const STATE_LIMIT: usize = 1024 * 1024;
 const INPUT_LIMIT: usize = 8 * 1024 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(30);
-const ZERNIO_MANIFEST: &[u8] = include_bytes!("../../../../providers/zernio/quickpost.json");
-const ZERNIO_SCRIPT: &[u8] = include_bytes!("../../../../providers/zernio/index.mjs");
+const ZERNIO_MANIFEST: &[u8] = include_bytes!("../../../../adapters/zernio/quickpost.json");
+const ZERNIO_SCRIPT: &[u8] = include_bytes!("../../../../adapters/zernio/index.mjs");
 
 #[derive(Debug, Clone)]
 pub struct Registry {

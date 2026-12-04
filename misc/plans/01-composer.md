@@ -21,7 +21,7 @@ The footer shows a clickable **Draft ▾ / Post ▾** mode control and the activ
 | `core` | Draft, media reference, target, schedule and result types | GPUI, CLI flags or network clients |
 | `app` | Typed state owners (`DraftStore`, `ModuleRegistry`, `SubmissionService`), commands and observable snapshots | Widget layout or Zernio branches |
 | `modules` | Manifest discovery, protocol version, typed method dispatch, process errors | Platform rules or theme |
-| `providers/zernio` | Credentials, target metadata, media upload, provider drafts, posting, scheduling and receipts | The user's local draft or popup placement |
+| `adapters/zernio` | Credentials, target metadata, media upload, provider drafts, posting, scheduling and receipts | The user's local draft or popup placement |
 | `ui` | GPUI composer, destination picker, attachments, scheduling; shared badge, key hint, footer and receipt components | A second posting path |
 | `cli` | Compose, draft, post and module commands; `--json`, `--help`, `--skill` | A second store or validator |
 | `platform/hyprland` | Example binding/window rule and transport to focus/prefill the running composer | Posting logic |

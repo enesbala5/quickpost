@@ -2,8 +2,10 @@
 
 Runtime: Node >=18, native fetch, no packages. Only `index.mjs` and
 `quickpost.json` are needed by the host. Uses the JSON protocol in
-`../../docs/host-api.md`; importing the module does not start stdin processing.
+[the Quickpost host contract](https://github.com/enesbala5/quickpost/blob/main/docs/host-api.md); importing the module does not start stdin processing.
 Exports regular async `draft`, `post`, `publish`, `handleRequest`, and `main` functions.
+
+From a reviewed standalone checkout, run `quickpost module link .` to replace the bundled link with this copy. Select `zernio:x:default` with `quickpost target select zernio:x:default`.
 
 Configure `ZERNIO_API_KEY` and `ZERNIO_ACCOUNT_ID` in the host environment.
 The advertised `x:default` target becomes `twitter:<ZERNIO_ACCOUNT_ID>`.
@@ -46,7 +48,7 @@ receipts. Draft and accepted receipts retain it.
 ## Offline tests
 
 ```sh
-node --test providers/zernio/index.test.mjs
+node --test index.test.mjs
 ```
 
 Tests inject mock fetch, use temporary image files, and exercise the CLI only
