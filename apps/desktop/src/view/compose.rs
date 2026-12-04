@@ -15,16 +15,10 @@ use crate::{
     schedule,
 };
 
-fn destination_placeholder(mode: Option<Mode>, target: Option<&TargetChoice>) -> Div {
+fn destination_placeholder(mode: Option<&Mode>, target: Option<&TargetChoice>) -> Div {
     let text = if let (Some(mode), Some(target)) = (mode, target) {
         let label = &target.destination.label;
-        let karakeep =
-            target.publisher == "karakeep" && target.destination.platform_id == "karakeep";
-        let mut prompt = match (mode, karakeep) {
-            (Mode::Post, true) => format!("Save to {label}"),
-            (Mode::Post, false) => format!("Post to {label}"),
-            (Mode::Draft, _) => format!("Draft for {label}"),
-        };
+        let mut prompt = format!("{} · {label}", mode.label);
         let handle = target.account_label().map(|label| {
             prompt.push(' ');
             let start = prompt.len();
@@ -37,7 +31,7 @@ fn destination_placeholder(mode: Option<Mode>, target: Option<&TargetChoice>) ->
                 },
             )
         });
-        if !karakeep {
+        if !label.starts_with(&target.provider_label()) {
             prompt.push_str(" with ");
             prompt.push_str(&target.provider_label());
         }
@@ -81,7 +75,7 @@ impl Composer {
                 )
             })
             .when(self.draft.text.is_empty(), |el| {
-                el.child(destination_placeholder(mode, target))
+                el.child(destination_placeholder(mode.as_ref(), target))
             })
             .child(
                 Input::new(&self.editor)
@@ -120,13 +114,24 @@ impl Composer {
             .as_ref()
             .map(|time| schedule::label(&time.at));
         let schedule = scheduled.as_ref().map(|label| {
+            let can_schedule = self.can_schedule();
             self.control(
                 "schedule-summary",
-                format!("Scheduled for {label}"),
+                if can_schedule {
+                    format!("Scheduled for {label}")
+                } else {
+                    format!("Clear schedule · {label}")
+                },
                 true,
                 enabled,
                 cx,
-                Self::open_schedule,
+                move |this, window, cx| {
+                    if can_schedule {
+                        this.open_schedule(window, cx)
+                    } else {
+                        this.clear_schedule(window, cx)
+                    }
+                },
             )
         });
 
@@ -169,12 +174,12 @@ impl Composer {
         });
         let channels = self.channels(&targets, window, cx);
         let can_switch_mode = self.can_switch_mode();
-        let mode_switch = mode.filter(|_| can_switch_mode).map(|mode| {
+        let mode_switch = mode.as_ref().filter(|_| can_switch_mode).map(|mode| {
             self.control(
                 "mode",
                 row()
                     .gap_1()
-                    .child(mode.label())
+                    .child(mode.label.clone())
                     .child(div().text_color(rgb(MUTED)).child("▾"))
                     .child(keycap("⇧Tab")),
                 false,
@@ -221,10 +226,10 @@ impl Composer {
                         .text_size(px(11.)),
                     )
                     .children(mode.map(|mode| {
-                        let label = match (can_switch_mode, mode) {
-                            (false, Mode::Draft) => "Save draft",
-                            (false, Mode::Post) => "Post",
-                            (true, _) => "Send",
+                        let label = if can_switch_mode {
+                            "Run".to_owned()
+                        } else {
+                            target.unwrap().provider_label()
                         };
                         self.control(
                             "send-key",
@@ -235,7 +240,9 @@ impl Composer {
                             false,
                             enabled,
                             cx,
-                            move |this, window, cx| this.command(Command::Submit(mode), window, cx),
+                            move |this, window, cx| {
+                                this.command(Command::Submit(mode.clone()), window, cx)
+                            },
                         )
                         .ml_1()
                         .px_3()
@@ -397,10 +404,12 @@ impl Composer {
                             .flex_1()
                             .gap_1p5()
                             .child(shortcut("Commands / literal slash", "/ or //"))
-                            .child(shortcut("New line", "Enter"))
+                            .child(shortcut("New line", "Enter / ⇧↵"))
                             .child(shortcut("Paste", "Ctrl V"))
                             .child(shortcut("Copy / reset", "Ctrl C"))
-                            .child(shortcut("Set time", "Ctrl ⇧↵"))
+                            .when(self.can_schedule(), |el| {
+                                el.child(shortcut("Set time", "Ctrl ⇧↵"))
+                            })
                             .child(attach.py_1().text_color(rgb(INK))),
                     )
                     .child(

@@ -126,7 +126,7 @@ impl Composer {
     }
 
     fn submit(&mut self, kind: Mode, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.supports_mode(kind) {
+        if self.mode().as_ref() != Some(&kind) {
             self.show_error(
                 "The active publisher does not support this mode.".into(),
                 cx,
@@ -138,10 +138,11 @@ impl Composer {
             .map(|choice| choice.destination.label)
             .unwrap_or_else(|| self.draft.target.platform_id.to_uppercase());
         let revision = self.draft.revision;
-        let post = kind == Mode::Post;
+        let post = kind.id == "post";
+        let label = kind.label.clone();
         self.message = None;
         self.screen(Screen::Compose, window, cx);
-        self.busy = Some(if !post {
+        self.busy = Some(if kind.id == "draft" {
             "Saving draft to publisher…"
         } else if self.draft.schedule.is_some() {
             "Scheduling…"
@@ -153,7 +154,7 @@ impl Composer {
             window,
             cx,
             move |host| {
-                let receipt = host.submit(revision, kind.method())?;
+                let receipt = host.submit(revision, &kind.id)?;
                 let fresh = matches!(receipt.status.as_str(), "published" | "scheduled")
                     .then(|| host.snapshot());
                 Ok((receipt, fresh))
@@ -180,6 +181,9 @@ impl Composer {
                                 format!("Posted to {target}")
                             };
                             this.show_success(label, scheduled, window, cx);
+                        }
+                        "completed" => {
+                            this.show_success(format!("{label} · {target}"), false, window, cx)
                         }
                         "draft" => {
                             this.message = Some(Notice::Info(

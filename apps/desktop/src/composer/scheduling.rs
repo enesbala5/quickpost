@@ -7,7 +7,7 @@ use crate::schedule;
 
 impl Composer {
     pub fn open_schedule(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.locked() || self.conflict {
+        if !self.can_schedule() || self.locked() || self.conflict {
             return;
         }
         let local = self

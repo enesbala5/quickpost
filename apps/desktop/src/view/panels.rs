@@ -6,7 +6,7 @@ use gpui::{
 use gpui_component::{Sizable, calendar::Calendar, input::Input};
 
 use super::{FOCUS, column, quiet, row, title};
-use crate::composer::{Command, Composer, Mode, Screen};
+use crate::composer::{Command, Composer, Screen};
 
 impl Composer {
     pub(super) fn target_picker(&mut self, cx: &Context<Self>) -> Div {
@@ -174,7 +174,6 @@ impl Composer {
         let enabled = !self.locked() && !self.conflict;
         let modules = self.modules.clone();
         let has_status = modules.iter().any(|m| m.kind == "status");
-        let remote_draft = self.supports_mode(Mode::Draft);
         let status_off = has_status.then(|| {
             self.control(
                 "status-off",
@@ -188,33 +187,14 @@ impl Composer {
         column()
             .gap_3()
             .child(title("Tools"))
-            .child(
-                row()
-                    .gap_1()
-                    .child(self.control(
-                        "schedule-open",
-                        "Schedule…",
-                        false,
-                        enabled,
-                        cx,
-                        Self::open_schedule,
-                    ))
-                    .when(remote_draft, |el| {
-                        el.child(self.control(
-                            "remote-draft",
-                            "Save draft to publisher",
-                            false,
-                            enabled,
-                            cx,
-                            |this, window, cx| {
-                                this.command(Command::Submit(Mode::Draft), window, cx)
-                            },
-                        ))
-                    }),
-            )
-            .when(remote_draft, |el| {
-                el.child(quiet(
-                    "Remote draft is explicit. It never publishes or schedules.",
+            .when(self.can_schedule(), |el| {
+                el.child(self.control(
+                    "schedule-open",
+                    "Schedule…",
+                    false,
+                    enabled,
+                    cx,
+                    Self::open_schedule,
                 ))
             })
             .child(

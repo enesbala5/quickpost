@@ -31,6 +31,7 @@ impl Composer {
         let can_switch_mode = self.can_switch_mode();
         slash::matches(self.slash_input.read(cx).value().as_str())
             .into_iter()
+            .filter(|command| command.action != SlashAction::Schedule || self.can_schedule())
             .filter(|command| command.action != SlashAction::Mode || can_switch_mode)
             .collect()
     }

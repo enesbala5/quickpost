@@ -22,6 +22,7 @@ use quickpost_core::{App as Host, Destination, Draft, FooterItem, Manifest};
 #[derive(Clone)]
 pub struct TargetChoice {
     pub publisher: String,
+    pub name: Option<String>,
     pub destination: Destination,
 }
 
@@ -41,6 +42,9 @@ impl TargetChoice {
     }
 
     pub fn provider_label(&self) -> String {
+        if let Some(name) = &self.name {
+            return name.clone();
+        }
         let mut chars = self.publisher.chars();
         chars
             .next()
@@ -80,41 +84,7 @@ pub enum Screen {
     Preview,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Mode {
-    Draft,
-    #[default]
-    Post,
-}
-
-impl Mode {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Draft => "Draft",
-            Self::Post => "Post",
-        }
-    }
-
-    pub fn cycle(self) -> Self {
-        match self {
-            Self::Draft => Self::Post,
-            Self::Post => Self::Draft,
-        }
-    }
-
-    pub fn method(self) -> &'static str {
-        match self {
-            Self::Draft => "draft",
-            Self::Post => "post",
-        }
-    }
-
-    fn available(self, supports: impl Fn(Self) -> bool) -> Option<Self> {
-        [self, self.cycle()]
-            .into_iter()
-            .find(|&mode| supports(mode))
-    }
-}
+pub use quickpost_core::Action as Mode;
 
 pub struct Success {
     pub label: String,
@@ -144,7 +114,7 @@ pub struct Composer {
     pub time: Entity<InputState>,
     pub calendar: Entity<CalendarState>,
     pub screen: Screen,
-    preferred_mode: Mode,
+    preferred_mode: String,
     pub keys: bool,
     pub modules: Vec<Manifest>,
     pub message: Option<Notice>,
@@ -254,7 +224,7 @@ impl Composer {
             time,
             calendar,
             screen: Screen::Compose,
-            preferred_mode: Mode::Post,
+            preferred_mode: String::new(),
             keys: false,
             modules,
             message,
@@ -296,6 +266,7 @@ impl Composer {
             .flat_map(|m| {
                 m.targets.iter().cloned().map(|destination| TargetChoice {
                     publisher: m.id.clone(),
+                    name: m.name.clone(),
                     destination,
                 })
             })
@@ -379,24 +350,32 @@ impl Composer {
         self.busy.is_some() || self.next.is_some() || self.success.is_some()
     }
 
-    pub fn supports_mode(&self, mode: Mode) -> bool {
-        self.modules.iter().any(|module| {
-            module.id == self.draft.publisher
-                && module.supports_publisher_method(mode.method())
-                && module.targets.iter().any(|target| {
-                    target.platform_id == self.draft.target.platform_id
-                        && target.account_id == self.draft.target.account_id
-                })
-        })
+    fn modes(&self) -> &[Mode] {
+        self.modules
+            .iter()
+            .find(|m| {
+                m.kind == "publisher"
+                    && m.id == self.draft.publisher
+                    && m.targets.iter().any(|t| {
+                        t.platform_id == self.draft.target.platform_id
+                            && t.account_id == self.draft.target.account_id
+                    })
+            })
+            .map_or(&[], |m| m.methods.as_slice())
     }
-
     pub fn mode(&self) -> Option<Mode> {
-        self.preferred_mode
-            .available(|mode| self.supports_mode(mode))
+        let modes = self.modes();
+        modes
+            .iter()
+            .find(|m| m.id == self.preferred_mode)
+            .or_else(|| modes.first())
+            .cloned()
     }
-
+    pub fn can_schedule(&self) -> bool {
+        self.mode().is_some_and(|m| m.schedule)
+    }
     pub fn can_switch_mode(&self) -> bool {
-        self.supports_mode(Mode::Draft) && self.supports_mode(Mode::Post)
+        self.modes().len() > 1
     }
 
     pub fn cycle_mode(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -407,27 +386,13 @@ impl Composer {
         {
             return;
         }
-        self.preferred_mode = self.preferred_mode.cycle();
+        let modes = self.modes();
+        let i = modes
+            .iter()
+            .position(|m| m.id == self.preferred_mode)
+            .unwrap_or(0);
+        self.preferred_mode = modes[(i + 1) % modes.len()].id.clone();
         self.focus_editor(window, cx);
         cx.notify();
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::Mode;
-
-    #[test]
-    fn current_mode_preserves_preference_only_when_supported() {
-        assert_eq!(Mode::Draft.available(|_| true), Some(Mode::Draft));
-        assert_eq!(
-            Mode::Draft.available(|mode| mode == Mode::Post),
-            Some(Mode::Post)
-        );
-        assert_eq!(
-            Mode::Post.available(|mode| mode == Mode::Draft),
-            Some(Mode::Draft)
-        );
-        assert_eq!(Mode::Post.available(|_| false), None);
     }
 }

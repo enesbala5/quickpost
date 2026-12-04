@@ -38,7 +38,7 @@ static COMMANDS: [SlashCommand; 7] = [
     },
     SlashCommand {
         name: "mode",
-        description: "Switch between Draft and Post",
+        description: "Cycle connector actions",
         action: SlashAction::Mode,
     },
     SlashCommand {

@@ -327,6 +327,20 @@ impl Composer {
         }
 
         match key {
+            "enter"
+                if m.shift
+                    && !m.control
+                    && !m.platform
+                    && !m.alt
+                    && editor_focused
+                    && self.screen == Screen::Compose
+                    && !self.locked()
+                    && !self.conflict =>
+            {
+                self.editor.update(cx, |input, cx| {
+                    input.replace_text_in_range(None, "\n", window, cx)
+                });
+            }
             "escape" if plain => self.escape(window, cx),
             "f1" if plain && self.screen == Screen::Compose && self.success.is_none() => {
                 self.toggle_shortcuts(window, cx);
