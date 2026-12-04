@@ -2,7 +2,8 @@
   "version": 1,
   "id": "local-publisher",
   "type": "publisher",
-  "methods": ["draft", "post"],
+  "name": "Local publisher",
+  "methods": [{"id":"post","label":"Post","schedule":true}, {"id":"draft","label":"Draft","schedule":true}],
   "command": ["node", "index.mjs"],
   "targets": [
     { "platformId": "x", "accountId": "default", "label": "X", "accountLabel": "@example", "icon": "𝕏", "limit": 280 },

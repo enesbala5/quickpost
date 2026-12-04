@@ -28,9 +28,8 @@ impl std::error::Error for Definitive {}
 
 pub(super) fn validate_dispatch(kind: &str, method: &str) -> Result<()> {
     match (kind, method) {
-        ("publisher", "post" | "draft") | ("transform", "transform") | ("status", "status") => {
-            Ok(())
-        }
+        ("publisher", method) if !matches!(method, "transform" | "status") => Ok(()),
+        ("transform", "transform") | ("status", "status") => Ok(()),
         _ => bail!("method is not supported by module type"),
     }
 }
@@ -138,7 +137,10 @@ fn valid_receipt(value: &Value) -> bool {
     let Some(status) = r.get("status").and_then(Value::as_str) else {
         return false;
     };
-    if !matches!(status, "published" | "scheduled" | "draft" | "accepted") {
+    if !matches!(
+        status,
+        "published" | "scheduled" | "draft" | "accepted" | "completed"
+    ) {
         return false;
     }
     if ["reference", "url", "at"]

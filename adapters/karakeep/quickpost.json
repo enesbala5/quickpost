@@ -2,7 +2,8 @@
   "version": 1,
   "id": "karakeep",
   "type": "publisher",
-  "methods": ["post"],
+  "name": "Karakeep",
+  "methods": [{"id":"save","label":"Save"}],
   "command": ["node", "index.mjs"],
   "targets": [
     { "platformId": "karakeep", "accountId": "default", "label": "Karakeep (private)", "icon": "🔖" }

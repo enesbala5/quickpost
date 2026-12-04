@@ -5,6 +5,7 @@ fn module(dir: &Path, id: &str, kind: &str) {
     fs::create_dir_all(dir).unwrap();
     fs::write(dir.join("quickpost.json"), serde_json::to_vec(&json!({
             "version": 1, "id": id, "type": kind, "command": ["node", "index.mjs"],
+            "methods": if kind == "publisher" { json!([{"id":"post","label":"Post"}]) } else { json!([]) },
             "targets": [{"platformId":"x", "accountId":"default", "label":"X", "accountLabel":"@example", "icon":"X", "limit":280}]
         })).unwrap()).unwrap();
 }
@@ -38,9 +39,6 @@ fn declared_publisher_methods_control_dispatch() {
     let registry = Registry::open(&temp.path().join("config")).unwrap();
     let dir = temp.path().join("example");
     module(&dir, "example", "publisher");
-    let legacy = registry.link(&dir).unwrap();
-    assert!(legacy.supports_publisher_method("draft"));
-    assert!(legacy.supports_publisher_method("post"));
 
     let path = dir.join("quickpost.json");
     let mut manifest: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
@@ -49,7 +47,7 @@ fn declared_publisher_methods_control_dispatch() {
         "-c",
         "printf '%s' '{\"ok\":true,\"result\":{\"status\":\"published\"}}'"
     ]);
-    manifest["methods"] = json!(["post"]);
+    manifest["methods"] = json!([{"id":"post","label":"Post"}]);
     fs::write(&path, serde_json::to_vec(&manifest).unwrap()).unwrap();
 
     let linked = registry.link(&dir).unwrap();
@@ -64,7 +62,21 @@ fn declared_publisher_methods_control_dispatch() {
     let result = registry.invoke("example", "post", &input).unwrap();
     assert_eq!(result["status"], "published");
 
-    for invalid in [json!([]), json!(["post", "post"]), json!(["schedule"])] {
+    for methods in [None, Some(json!([]))] {
+        manifest.as_object_mut().unwrap().remove("methods");
+        if let Some(value) = methods {
+            manifest["methods"] = value;
+        }
+        fs::write(&path, serde_json::to_vec(&manifest).unwrap()).unwrap();
+        let module = registry.link(&dir).unwrap();
+        assert!(module.methods.is_empty());
+        assert!(registry.invoke("example", "post", &input).is_err());
+    }
+    for invalid in [
+        json!([{"id":"status","label":"Status"}]),
+        json!([{"id":"x","label":"A"},{"id":"x","label":"B"}]),
+        json!(["post"]),
+    ] {
         manifest["methods"] = invalid;
         fs::write(&path, serde_json::to_vec(&manifest).unwrap()).unwrap();
         assert!(registry.link(&dir).is_err());

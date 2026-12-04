@@ -2,7 +2,8 @@
   "version": 1,
   "id": "zernio",
   "type": "publisher",
-  "methods": ["draft", "post"],
+  "name": "Zernio",
+  "methods": [{"id":"post","label":"Post","schedule":true}, {"id":"draft","label":"Draft","schedule":true}],
   "command": ["node", "index.mjs"],
   "targets": [
     { "platformId": "x", "accountId": "default", "label": "X", "icon": "𝕏" }

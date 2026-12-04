@@ -40,7 +40,7 @@ export interface HostRequest<M extends string = string> {
 }
 export type HostResponse<T> = { ok: true; result: T } | { ok: false; error: ProtocolError };
 export type ModuleMethod = (input: ModuleInput) => unknown | Promise<unknown>;
-export type ModuleMethods = Partial<Record<'draft' | 'post' | 'transform' | 'status', ModuleMethod>>;
+export type ModuleMethods = Partial<Record<string, ModuleMethod>>;
 export interface RunOptions {
   timeoutMs?: number;
 }
@@ -52,13 +52,13 @@ export interface ServeOptions {
 /** Run a module subprocess using its manifest command and the v1 JSON protocol. */
 export function runModule(
   directory: string,
-  method: 'draft' | 'post' | 'transform' | 'status',
+  method: string,
   input: ModuleInput,
   options?: RunOptions,
 ): Promise<Receipt | TransformResult | FooterItem[]>;
 export function runPublisher(
   directory: string,
-  method: 'draft' | 'post',
+  method: string,
   input: ModuleInput,
   options?: RunOptions,
 ): Promise<Receipt>;

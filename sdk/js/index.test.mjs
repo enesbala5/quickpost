@@ -41,6 +41,20 @@ test('serve bridges a method to one host protocol response', async () => {
  await serving;
  assert.deepEqual(JSON.parse(output), {ok:true,result:await draft(input)});
 });
+test('custom actions keep their IDs and malformed receipts report uncertainty', async () => {
+ for (const status of ['completed', 'bad-receipt']) {
+  const request = new PassThrough();
+  const output = new PassThrough();
+  let raw = '';
+  output.setEncoding('utf8').on('data', chunk => { raw += chunk; });
+  const done = serve({ spawn: async () => ({ status }) }, { input: request, output });
+  request.end(JSON.stringify({version:1,method:'spawn',input}));
+  await done;
+  const envelope = JSON.parse(raw);
+  if (status === 'completed') assert.deepEqual(envelope, {ok:true,result:{status}});
+  else assert.equal(envelope.error.code, 'outcome_unknown');
+ }
+});
 test('adapter rejects invalid inputs and unsupported publisher methods',async()=>{
  await assert.rejects(runModule(path.join(root,'examples/local-publisher'),'post',{...input,unexpected:true}),/Invalid module input/);
  await assert.rejects(runModule(path.join(root,'examples/local-publisher'),'status',input),/Publisher does not support status/);

@@ -11,7 +11,7 @@ if (!directory || !executable?.startsWith('/') || accounts.length === 0 ||
   process.exit(2);
 }
 const manifest = {
-  version: 1, id: 'zernio', type: 'publisher', methods: ['draft', 'post'],
+  version: 1, id: 'zernio', type: 'publisher', name: 'Zernio', methods: [{id:'post', label:'Post', schedule:true}, {id:'draft', label:'Draft', schedule:true}],
   command: ['node', fileURLToPath(new URL('./index.mjs', import.meta.url)), executable],
   targets: accounts.map(accountId => ({
     platformId: 'x', accountId, label: 'X', accountLabel: `@${accountId.split('/')[1]}`, icon: '𝕏',

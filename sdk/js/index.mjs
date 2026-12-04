@@ -14,6 +14,9 @@ function protocolError(message) {
   return error;
 }
 
+const validId = id => typeof id === 'string' && /^[\w.-]{1,128}$/.test(id) && id !== '.' && id !== '..';
+const publisherId = id => validId(id) && !['transform', 'status'].includes(id);
+
 function validateInput(method, input) {
   if (!isObject(input) || typeof input.requestId !== 'string' || !input.requestId ||
       !isObject(input.target) || typeof input.target.platformId !== 'string' || !input.target.platformId ||
@@ -25,7 +28,7 @@ function validateInput(method, input) {
         Object.keys(input.schedule).some(key => key !== 'at')))) {
     throw protocolError('Invalid module input');
   }
-  if (!['draft', 'post', 'transform', 'status'].includes(method)) {
+  if (!validId(method)) {
     throw protocolError('Unsupported method');
   }
 }
@@ -34,11 +37,13 @@ function validateManifest(manifest) {
   if (!isObject(manifest) || manifest.version !== 1 || typeof manifest.id !== 'string' ||
       !['publisher', 'transform', 'status'].includes(manifest.type) || !Array.isArray(manifest.command) ||
       manifest.command.length === 0 || manifest.command.some(part => typeof part !== 'string') ||
-      Object.keys(manifest).some(key => !['version', 'id', 'type', 'command', 'targets', 'methods'].includes(key)) ||
-      (manifest.methods !== undefined && (manifest.type !== 'publisher' ||
-        !Array.isArray(manifest.methods) || manifest.methods.length === 0 ||
-        manifest.methods.some(method => !['draft', 'post'].includes(method)) ||
-        new Set(manifest.methods).size !== manifest.methods.length))) {
+      Object.keys(manifest).some(key => !['version', 'id', 'type', 'command', 'targets', 'methods', 'name'].includes(key)) ||
+      (manifest.name !== undefined && (typeof manifest.name !== 'string' || !manifest.name.trim())) ||
+      (manifest.methods !== undefined && (!Array.isArray(manifest.methods) ||
+        manifest.methods.some(m => manifest.type !== 'publisher' || !isObject(m) || !publisherId(m.id) ||
+          typeof m.label !== 'string' || !m.label.trim() || (m.schedule !== undefined && typeof m.schedule !== 'boolean') ||
+          Object.keys(m).some(k => !['id','label','schedule'].includes(k))) ||
+        new Set(manifest.methods.map(m => m.id)).size !== manifest.methods.length))) {
     throw protocolError('Invalid module manifest');
   }
 }
@@ -61,7 +66,7 @@ function validateResult(type, method, result) {
     }
     return;
   }
-  if (!['draft', 'post'].includes(method) || !isObject(result) || typeof result.status !== 'string' ||
+  if (!publisherId(method) || !isObject(result) || !['accepted','published','scheduled','draft','completed'].includes(result.status) ||
       Object.keys(result).some(key => !['status', 'reference', 'url', 'at'].includes(key)) ||
       ['reference', 'url', 'at'].some(key => result[key] !== undefined && typeof result[key] !== 'string')) {
     throw protocolError('Invalid publisher result');
@@ -105,9 +110,11 @@ export async function runModule(directory, method, input, { timeoutMs = 30_000 }
   const manifest = JSON.parse(await readFile(path.join(dir, 'quickpost.json'), 'utf8'));
   validateManifest(manifest);
   validateInput(method, input);
-  if (manifest.methods && !manifest.methods.includes(method)) {
-    throw protocolError(`Publisher does not support ${method}`);
-  }
+  if (manifest.type === 'publisher') {
+    const action = manifest.methods?.find(m => m.id === method);
+    if (!action) throw protocolError(`Publisher does not support ${method}`);
+    if (input.schedule && !action.schedule) throw protocolError('Action does not support scheduling');
+  } else if (manifest.type !== method) throw protocolError('Unsupported method');
   const request = JSON.stringify({ version: 1, method, input });
   if (Buffer.byteLength(request) > MAX_REQUEST_BYTES) throw protocolError('Module request exceeds size limit');
 
@@ -155,7 +162,7 @@ export async function runModule(directory, method, input, { timeoutMs = 30_000 }
 
 /** Convenience host-side wrapper for running publisher modules. */
 export function runPublisher(directory, method, input, options) {
-  if (!['draft', 'post'].includes(method)) return Promise.reject(protocolError('Unsupported publisher method'));
+  if (!publisherId(method)) return Promise.reject(protocolError('Unsupported publisher method'));
   return runModule(directory, method, input, options);
 }
 
@@ -182,7 +189,7 @@ export async function serve(methods, { input = process.stdin, output = process.s
 
   let envelope;
   try {
-    envelope = JSON.parse(raw);
+    try { envelope = JSON.parse(raw); } catch { throw protocolError('Expected one JSON request'); }
     if (!isObject(envelope) || envelope.version !== 1 || typeof envelope.method !== 'string' ||
         Object.keys(envelope).some(key => !['version', 'method', 'input'].includes(key)) ||
         !Object.hasOwn(methods, envelope.method) || typeof methods[envelope.method] !== 'function') {
@@ -190,8 +197,14 @@ export async function serve(methods, { input = process.stdin, output = process.s
     }
     validateInput(envelope.method, envelope.input);
     const result = await methods[envelope.method](envelope.input);
-    const type = ['draft', 'post'].includes(envelope.method) ? 'publisher' : envelope.method;
-    validateResult(type, envelope.method, result);
+    const type = publisherId(envelope.method) ? 'publisher' : envelope.method;
+    try {
+      validateResult(type, envelope.method, result);
+    } catch (error) {
+      // A publisher has already run: an unusable receipt doesn't prove failure.
+      if (type === 'publisher') error.code = 'outcome_unknown';
+      throw error;
+    }
     output.write(JSON.stringify({ ok: true, result }) + '\n');
   } catch (error) {
     output.write(JSON.stringify({

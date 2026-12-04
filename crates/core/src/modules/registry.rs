@@ -52,7 +52,9 @@ struct ManifestFile {
     command: Vec<String>,
     #[serde(default)]
     targets: Vec<Destination>,
-    methods: Option<Vec<String>>,
+    name: Option<String>,
+    #[serde(default)]
+    methods: Vec<crate::Action>,
 }
 
 impl Registry {
@@ -148,6 +150,14 @@ impl Registry {
         if manifest.kind == "publisher" {
             if !manifest.supports_publisher_method(method) {
                 bail!("publisher {} does not support {method}", manifest.id);
+            }
+            if input.get("schedule").is_some()
+                && !manifest
+                    .methods
+                    .iter()
+                    .any(|m| m.id == method && m.schedule)
+            {
+                bail!("action does not support scheduling");
             }
             let target = input
                 .get("target")
@@ -346,18 +356,17 @@ fn read_manifest(dir: &Path) -> Result<Manifest> {
     if raw.kind == "publisher" && raw.targets.is_empty() {
         bail!("publisher has no targets");
     }
-    if let Some(methods) = &raw.methods {
-        let mut distinct = std::collections::HashSet::new();
-        if raw.kind != "publisher"
-            || methods.is_empty()
-            || methods.iter().any(|method| {
-                !matches!(method.as_str(), "draft" | "post") || !distinct.insert(method)
-            })
-        {
-            bail!(
-                "publisher methods must be a nonempty list of distinct draft and/or post entries"
-            );
-        }
+    let mut distinct = std::collections::HashSet::new();
+    if raw.name.as_ref().is_some_and(|n| n.trim().is_empty())
+        || raw.methods.iter().any(|m| {
+            raw.kind != "publisher"
+                || !valid_id(&m.id)
+                || matches!(m.id.as_str(), "transform" | "status")
+                || m.label.trim().is_empty()
+                || !distinct.insert(&m.id)
+        })
+    {
+        bail!("invalid or duplicate connector method or name");
     }
     let mut targets = std::collections::HashSet::new();
     for target in &raw.targets {
@@ -377,6 +386,7 @@ fn read_manifest(dir: &Path) -> Result<Manifest> {
         command: raw.command,
         targets: raw.targets,
         methods: raw.methods,
+        name: raw.name,
     })
 }
 

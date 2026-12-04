@@ -95,7 +95,7 @@ fn accepted_and_unknown_outcomes_preserve_draft_and_guard_retry() -> anyhow::Res
         fs::write(
             module.join("quickpost.json"),
             serde_json::to_vec(&serde_json::json!({
-                "version":1,"id":name,"type":"publisher","command":["node","index.mjs"],
+                "version":1,"id":name,"type":"publisher","methods":[{"id":"post","label":"Post"}],"command":["node","index.mjs"],
                 "targets":[{"platformId":"x","accountId":"default","label":"X"}]
             }))?,
         )?;
@@ -176,7 +176,7 @@ fn simultaneous_submit_across_clients_invokes_publisher_once() -> anyhow::Result
     fs::write(
         module.join("quickpost.json"),
         serde_json::to_vec(&serde_json::json!({
-            "version":1,"id":"slow","type":"publisher","command":["node","index.mjs"],
+            "version":1,"id":"slow","type":"publisher","methods":[{"id":"post","label":"Post"}],"command":["node","index.mjs"],
             "targets":[{"platformId":"x","accountId":"default","label":"X"}]
         }))?,
     )?;

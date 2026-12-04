@@ -137,10 +137,6 @@ impl App {
     }
     /// Run directly only from headless callers; graphical clients use a worker.
     pub fn submit(&self, revision: u64, method: &str) -> Result<Receipt> {
-        ensure!(
-            matches!(method, "draft" | "post"),
-            "unsupported publisher method"
-        );
         let _op = self.store.writer()?;
         let d = self.store.with_state(
             |s| {
@@ -151,32 +147,48 @@ impl App {
                     !d.text.trim().is_empty() || !d.media.is_empty(),
                     "nothing to submit"
                 );
-                if method == "post" {
-                    if s.unresolved_revision == Some(revision) {
-                        return Err(PendingSubmission.into());
-                    }
-                    if let Some(t) = &d.schedule {
-                        ensure!(
-                            DateTime::parse_from_rfc3339(&t.at)? > Utc::now(),
-                            "scheduled time must be in the future"
-                        );
-                    }
-                    s.unresolved_revision = Some(revision);
+                let module = self
+                    .registry
+                    .list()?
+                    .into_iter()
+                    .find(|m| m.id == d.publisher && m.kind == "publisher")
+                    .context("connector not linked")?;
+                let action = module
+                    .methods
+                    .iter()
+                    .find(|m| m.id == method)
+                    .context("connector does not declare this method")?;
+                ensure!(
+                    d.schedule.is_none() || action.schedule,
+                    "action does not support scheduling; clear the schedule first"
+                );
+                if s.unresolved_revision == Some(revision) {
+                    return Err(PendingSubmission.into());
                 }
+                if method != "draft"
+                    && let Some(t) = &d.schedule
+                {
+                    ensure!(
+                        DateTime::parse_from_rfc3339(&t.at)? > Utc::now(),
+                        "scheduled time must be in the future"
+                    );
+                }
+                s.unresolved_revision = Some(revision);
                 Ok(d.clone())
             },
-            method == "post",
+            true,
         )?;
         let result = self.registry.invoke(&d.publisher,method,&PostInput::from(&d)).and_then(|value| {
             let receipt: Receipt = serde_json::from_value(value).context(Uncertain)?;
             let valid = match method {
                 "draft" => receipt.status=="draft",
-                _ => match receipt.status.as_str() {
+                "post" => match receipt.status.as_str() {
                     "accepted" => true,
                     "published" => d.schedule.is_none(),
                     "scheduled" => d.schedule.is_some() && receipt.reference.as_deref().is_some_and(|s|!s.trim().is_empty()) && receipt.at.as_ref().is_some_and(|s|DateTime::parse_from_rfc3339(s).is_ok()),
                     _ => false,
                 },
+                _ => matches!(receipt.status.as_str(), "completed" | "accepted"),
             };
             if !valid { return Err(anyhow::Error::new(Uncertain).context("publisher returned an unexpected status; verify the outcome before retrying")); }
             Ok(receipt)
@@ -184,7 +196,7 @@ impl App {
         let receipt = match result {
             Ok(r) => r,
             Err(e) => {
-                if method == "post" && !e.is::<Uncertain>() {
+                if !e.is::<Uncertain>() {
                     self.store.with_state(
                         |s| {
                             s.unresolved_revision = None;
@@ -204,6 +216,8 @@ impl App {
                     s.last_receipt = Some(receipt.clone());
                     if matches!(receipt.status.as_str(), "scheduled" | "published") {
                         s.draft = blank_after(&s.draft);
+                    }
+                    if receipt.status != "accepted" {
                         s.unresolved_revision = None;
                     }
                     Ok(s.draft.clone())

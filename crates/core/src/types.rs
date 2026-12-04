@@ -60,6 +60,14 @@ pub struct Destination {
     pub limit: Option<usize>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Action {
+    pub id: String,
+    pub label: String,
+    #[serde(default)]
+    pub schedule: bool,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Manifest {
     pub version: u32,
     pub id: String,
@@ -68,17 +76,13 @@ pub struct Manifest {
     pub command: Vec<String>,
     #[serde(default)]
     pub targets: Vec<Destination>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub methods: Option<Vec<String>>,
+    pub name: Option<String>,
+    #[serde(default)]
+    pub methods: Vec<Action>,
 }
 impl Manifest {
     pub fn supports_publisher_method(&self, method: &str) -> bool {
-        self.kind == "publisher"
-            && matches!(method, "draft" | "post")
-            && self
-                .methods
-                .as_ref()
-                .is_none_or(|methods| methods.iter().any(|m| m == method))
+        self.kind == "publisher" && self.methods.iter().any(|m| m.id == method)
     }
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
