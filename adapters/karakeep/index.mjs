@@ -115,11 +115,7 @@ async function readBookmark(response) {
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
 
-export async function draft() {
-  fail('unsupported_draft', 'Karakeep has no remote drafts. Use Post to save a private bookmark.');
-}
-
-export async function post(input) {
+export async function save(input) {
   if (input.target.platformId !== 'karakeep' || input.target.accountId !== 'default') {
     fail('invalid_input', 'Select the default Karakeep destination.');
   }
@@ -154,8 +150,7 @@ export async function post(input) {
     if ((saved.alreadyExists !== undefined && saved.alreadyExists !== false) ||
         saved.content[field] !== payload[field]) unknown();
 
-    // v1's confirmed immediate-post status; this bookmark is not made public.
-    return { status: 'published', reference: saved.id };
+    return { status: 'completed', reference: saved.id };
   } finally {
     clearTimeout(timeout);
     controller.abort();
@@ -164,5 +159,5 @@ export async function post(input) {
 
 if (isMain(import.meta.url)) {
   process.stdin.setEncoding('utf8');
-  await serve({ draft, post });
+  await serve({ save });
 }

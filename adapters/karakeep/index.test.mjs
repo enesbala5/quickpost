@@ -12,7 +12,7 @@ const manifest = JSON.parse(await readFile(new URL('quickpost.json', directory),
 const key = 'offline-test-key';
 const privateText = 'Private fixture: naïve Café';
 const input = { requestId: 'test', target: { platformId: 'karakeep', accountId: 'default' }, text: privateText, media: [] };
-const envelope = (method = 'post', changes = {}) => ({ version: 1, method, input: { ...input, ...changes } });
+const envelope = (method = 'save', changes = {}) => ({ version: 1, method, input: { ...input, ...changes } });
 const saved = (content = { type: 'text', text: privateText }) => JSON.stringify({ id: 'bookmark-1', content });
 
 async function invoke(request, address, env = {}) {
@@ -63,8 +63,8 @@ for (const [name, text, payload] of [
 ]) {
   test(`creates a bookmark for ${name}`, async t => {
     const { calls, address } = await fixture(t, (_req, res) => res.writeHead(201).end(saved(payload)));
-    assert.deepEqual(await invoke(envelope('post', { text }), address),
-      { ok: true, result: { status: 'published', reference: 'bookmark-1' } });
+    assert.deepEqual(await invoke(envelope('save', { text }), address),
+      { ok: true, result: { status: 'completed', reference: 'bookmark-1' } });
     assert.deepEqual(calls, [{ method: 'POST', path: '/api/v1/bookmarks', authorization: `Bearer ${key}`, body: payload }]);
   });
 }
@@ -91,16 +91,16 @@ test('rejects invalid requests, unsupported operations and invalid configuration
   const schedule = { at: '2099-01-01T00:00:00Z' };
   for (const [request, code, env] of [
     [`not JSON ${key} ${privateText}`, 'INVALID_PROTOCOL'],
-    [envelope('post', { text: 123 }), 'INVALID_PROTOCOL'],
-    [envelope('post', { text: ' \n ' }), 'invalid_input'],
-    [envelope('post', { text: 'https:/example.test' }), 'invalid_input'],
-    [envelope('post', { text: 'https://user:pass@example.test' }), 'invalid_input'],
-    [envelope('post', { text: 'ftp://example.test' }), 'invalid_input'],
-    [envelope('post', { target: { ...input.target, accountId: 'other' } }), 'invalid_input'],
-    [envelope('draft'), 'unsupported_draft'],
-    [envelope('draft', { media, schedule }), 'unsupported_draft'],
-    [envelope('post', { media }), 'unsupported_media'],
-    [envelope('post', { schedule }), 'unsupported_schedule'],
+    [envelope('save', { text: 123 }), 'INVALID_PROTOCOL'],
+    [envelope('save', { text: ' \n ' }), 'invalid_input'],
+    [envelope('save', { text: 'https:/example.test' }), 'invalid_input'],
+    [envelope('save', { text: 'https://user:pass@example.test' }), 'invalid_input'],
+    [envelope('save', { text: 'ftp://example.test' }), 'invalid_input'],
+    [envelope('save', { target: { ...input.target, accountId: 'other' } }), 'invalid_input'],
+    [envelope('draft'), 'INVALID_PROTOCOL'],
+    [envelope('draft', { media, schedule }), 'INVALID_PROTOCOL'],
+    [envelope('save', { media }), 'unsupported_media'],
+    [envelope('save', { schedule }), 'unsupported_schedule'],
     [envelope(), 'configuration', { KARAKEEP_API_KEY: '' }],
     [envelope(), 'configuration', { KARAKEEP_SERVER_ADDR: '' }],
     [envelope(), 'configuration', { KARAKEEP_SERVER_ADDR: `https://example.test/?secret=${key}` }],
@@ -129,7 +129,7 @@ for (const [name, reply, code, url] of [
 ]) {
   test(`${name}: ${code} with exactly one request`, async t => {
     const { calls, address } = await fixture(t, reply);
-    expectError(await invoke(envelope('post', url ? { text: url } : {}), address), code);
+    expectError(await invoke(envelope('save', url ? { text: url } : {}), address), code);
     assert.equal(calls.length, 1);
     assert.equal(calls[0].path, '/api/v1/bookmarks');
   });
