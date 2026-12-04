@@ -147,6 +147,66 @@ fn managed_builtin_upgrade_repair_and_external_links() {
     assert!(!current.exists());
 }
 
+#[cfg(unix)]
+#[test]
+fn managed_adapter_shadows_mutable_link_and_receives_runtime_env() {
+    use std::os::unix::fs::PermissionsExt;
+    let temp = tempfile::tempdir().unwrap();
+    let config = temp.path().join("config");
+    let registry = Registry::open(&config).unwrap();
+    let mutable = temp.path().join("original");
+    let managed = temp.path().join("declarative");
+    for path in [&mutable, &managed] {
+        module(path, "example", "publisher");
+    }
+    registry.link(&mutable).unwrap();
+    let previous = fs::read(config.join("modules.json")).unwrap();
+    let file = temp.path().join("private.env");
+    fs::write(&file, "QUICKPOST_TEST_SCOPE=fixture\n").unwrap();
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
+    let manifest = managed.join("quickpost.json");
+    let mut value: Value = serde_json::from_slice(&fs::read(&manifest).unwrap()).unwrap();
+    value["command"] = json!([
+        "sh",
+        "-c",
+        r#"cat >/dev/null; test "$QUICKPOST_TEST_SCOPE" = fixture && printf '%s' '{"ok":true,"result":{"status":"published"}}'"#
+    ]);
+    fs::write(manifest, serde_json::to_vec(&value).unwrap()).unwrap();
+    let overlay = config.join("managed-modules.json");
+    fs::write(
+        &overlay,
+        serde_json::to_vec(&json!({
+            "version": 1, "links": [{"id":"example", "path":managed, "env_file":file}]
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let registry = Registry::open(&config).unwrap();
+    assert!(registry.link(&mutable).is_err());
+    assert!(registry.unlink("example").is_err());
+    let result = registry
+        .invoke(
+            "example",
+            "post",
+            &PostInput::from(&crate::Draft::default()),
+        )
+        .unwrap();
+    assert_eq!(result["status"], "published");
+    assert_eq!(fs::read(config.join("modules.json")).unwrap(), previous);
+    fs::remove_file(overlay).unwrap();
+    assert_eq!(
+        registry
+            .load()
+            .unwrap()
+            .links
+            .iter()
+            .find(|l| l.id == "example")
+            .unwrap()
+            .path,
+        mutable
+    );
+}
+
 #[test]
 fn corrupt_registry_is_not_reinitialized() {
     let temp = tempfile::tempdir().unwrap();
@@ -390,10 +450,16 @@ fn runner_bounds_runtime_output_and_duplex_io() {
     );
     assert!(start.elapsed() < Duration::from_secs(2));
     assert!(
-        run(temp.path(), &shell("yes x"), b"x", Duration::from_secs(2), None)
-            .unwrap_err()
-            .to_string()
-            .contains("size limit")
+        run(
+            temp.path(),
+            &shell("yes x"),
+            b"x",
+            Duration::from_secs(2),
+            None
+        )
+        .unwrap_err()
+        .to_string()
+        .contains("size limit")
     );
     assert!(
         run(
@@ -417,7 +483,16 @@ fn runner_bounds_runtime_output_and_duplex_io() {
     )
     .unwrap();
     assert_eq!(result.len(), 131072);
-    assert!(run(temp.path(), &shell("exit 7"), b"x", Duration::from_secs(2), None).is_err());
+    assert!(
+        run(
+            temp.path(),
+            &shell("exit 7"),
+            b"x",
+            Duration::from_secs(2),
+            None
+        )
+        .is_err()
+    );
     // An inherited pipe held by a background child cannot hang the host.
     assert!(
         run(

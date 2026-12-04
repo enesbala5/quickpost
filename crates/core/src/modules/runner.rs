@@ -60,10 +60,15 @@ pub(super) fn run(
     };
     let mut process = Command::new(executable);
     process.args(&command[1..]).current_dir(dir);
-    let _ = env_file; // Registry links never persist or inject environment files.
+    if let Some(path) = env_file {
+        process.envs(super::env_file::read(path)?);
+    }
     let child = process
         .stdin(child_in).stdout(child_out).stderr(child_err).process_group(0)
         .spawn().map_err(|_| anyhow!("failed to start module process; check the executable is installed and runnable (Zernio requires Node.js 18+)"))?;
+    // Command retains its copies of the child socket ends until dropped;
+    // keeping them here would prevent EOF even after the adapter exits.
+    drop(process);
     let mut child = Guard(child);
     let started = Instant::now();
     let mut sent = 0;
@@ -153,6 +158,12 @@ pub(super) fn run(
 }
 
 #[cfg(not(unix))]
-pub(super) fn run(_: &Path, _: &[String], _: &[u8], _: Duration, _: Option<&Path>) -> Result<Vec<u8>> {
+pub(super) fn run(
+    _: &Path,
+    _: &[String],
+    _: &[u8],
+    _: Duration,
+    _: Option<&Path>,
+) -> Result<Vec<u8>> {
     bail!("module process runner requires Unix")
 }
