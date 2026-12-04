@@ -3,11 +3,12 @@ mod composer;
 mod receipt;
 mod schedule;
 mod view;
+mod window_fit;
 
 use anyhow::{Context as _, Result};
 use gpui::{
     AppContext, Application, Bounds, WindowBackgroundAppearance, WindowBounds, WindowDecorations,
-    WindowOptions, px, rgb, rgba, size,
+    WindowOptions, px, rgb, rgba,
 };
 use gpui_component::{Root, Theme, ThemeMode};
 use quickpost_core::App;
@@ -47,7 +48,7 @@ fn launch() -> Result<()> {
         theme.popover = rgb(0x262824).into();
         theme.popover_foreground = rgb(view::INK).into();
 
-        let bounds = Bounds::centered(None, size(px(520.), px(200.)), cx);
+        let bounds = Bounds::centered(None, view::compact_size(), cx);
         let result = cx.open_window(
             WindowOptions {
                 app_id: Some("quickpost".into()),

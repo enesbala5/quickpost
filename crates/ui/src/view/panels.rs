@@ -14,8 +14,6 @@ impl Composer {
         let empty = targets.is_empty();
         let channels = self.channels(targets, window, cx);
         column()
-            .flex_1()
-            .min_h_0()
             .gap_3()
             .child(title("Destination"))
             .when(empty, |body| {
@@ -52,8 +50,6 @@ impl Composer {
             )
         });
         column()
-            .flex_1()
-            .min_h_0()
             .gap_3()
             .child(title("Schedule post"))
             .child(
@@ -113,7 +109,6 @@ impl Composer {
 
     pub(super) fn reset_prompt(&mut self, cx: &Context<Self>) -> Div {
         column()
-            .flex_1()
             .justify_center()
             .items_center()
             .gap_3()
@@ -151,8 +146,6 @@ impl Composer {
             )
         });
         column()
-            .flex_1()
-            .min_h_0()
             .gap_3()
             .child(title("Tools"))
             .child(
@@ -180,10 +173,6 @@ impl Composer {
             ))
             .child(
                 column()
-                    .id("module-tools")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
                     .items_start()
                     .gap_1()
                     .children(status_off)
@@ -234,21 +223,12 @@ impl Composer {
             preview.text
         };
         column()
-            .flex_1()
-            .min_h_0()
             .gap_3()
             .child(title("Transform preview"))
             .child(quiet(
                 "This is a proposal. Apply replaces the local draft; it does not post.",
             ))
-            .child(
-                div()
-                    .id("preview-text")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .child(text),
-            )
+            .child(div().child(text))
             .children(thumbnails)
             .when(preview.media != self.draft.media, |el| {
                 el.child(quiet(format!(

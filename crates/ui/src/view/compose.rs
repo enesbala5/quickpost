@@ -23,8 +23,6 @@ impl Composer {
         let disabled = self.locked() && self.busy != Some("Reading clipboard…");
         let editor = div()
             .relative()
-            .flex_1()
-            .min_h_0()
             .w_full()
             .overflow_hidden()
             .child(
@@ -32,7 +30,6 @@ impl Composer {
                     .appearance(false)
                     .tab_index(0)
                     .disabled(disabled)
-                    .h_full()
                     .p_0()
                     .text_size(px(15.5))
                     .line_height(px(23.)),
@@ -121,7 +118,10 @@ impl Composer {
                     .child(
                         self.control(
                             "send-key",
-                            "Send",
+                            row()
+                                .gap_1p5()
+                                .child("Send")
+                                .child(keycap("Ctrl ↵").text_color(rgb(INK))),
                             false,
                             enabled,
                             cx,
@@ -141,8 +141,6 @@ impl Composer {
             self.shortcuts(enabled, cx)
         } else {
             column()
-                .flex_1()
-                .min_h_0()
                 .gap_1()
                 .child(editor)
                 .children(thumbs)
@@ -155,12 +153,7 @@ impl Composer {
                 })
         };
 
-        column()
-            .flex_1()
-            .min_h_0()
-            .gap_1()
-            .child(body)
-            .child(chrome)
+        column().gap_1().child(body).child(chrome)
     }
 
     fn shortcuts(&mut self, enabled: bool, cx: &Context<Self>) -> Div {
@@ -192,39 +185,38 @@ impl Composer {
             },
         );
 
-        column().flex_1().min_h_0().child(
-            column()
-                .id("shortcut-list")
-                .overflow_y_scroll()
-                .gap_2()
-                .child(title("Keyboard shortcuts"))
-                .child(
-                    row()
-                        .items_start()
-                        .gap_6()
-                        .text_size(px(12.))
-                        .child(
-                            column()
-                                .flex_1()
-                                .gap_1p5()
-                                .child(entry("New line", "Enter").px_1p5())
-                                .child(entry("Paste", "Ctrl V").px_1p5())
-                                .child(entry("Copy / reset", "Ctrl C").px_1p5())
-                                .child(entry("Set time", "Ctrl ⇧↵").px_1p5())
-                                .child(attach.text_color(rgb(INK))),
-                        )
-                        .child(
-                            column()
-                                .flex_1()
-                                .gap_1p5()
-                                .child(entry("Send", "Ctrl ↵").px_1p5())
-                                .child(entry("Switch channel", "Alt ← / →").px_1p5())
-                                .child(entry("Move focus", "Tab").px_1p5())
-                                .child(entry("Close shortcuts", "Esc").px_1p5())
-                                .child(tools.text_color(rgb(INK))),
-                        ),
-                ),
-        )
+        let shortcut = |label, keys| entry(label, keys).px_1p5().py_1();
+        column()
+            .min_h(px(200.))
+            .pb_2()
+            .gap_3()
+            .child(title("Keyboard shortcuts"))
+            .child(
+                row()
+                    .items_start()
+                    .gap_6()
+                    .text_size(px(12.))
+                    .child(
+                        column()
+                            .flex_1()
+                            .gap_1p5()
+                            .child(shortcut("New line", "Enter"))
+                            .child(shortcut("Paste", "Ctrl V"))
+                            .child(shortcut("Copy / reset", "Ctrl C"))
+                            .child(shortcut("Set time", "Ctrl ⇧↵"))
+                            .child(attach.py_1().text_color(rgb(INK))),
+                    )
+                    .child(
+                        column()
+                            .flex_1()
+                            .gap_1p5()
+                            .child(shortcut("Send", "Ctrl ↵"))
+                            .child(shortcut("Switch channel", "Alt ← / →"))
+                            .child(shortcut("Move focus", "Tab"))
+                            .child(shortcut("Close shortcuts", "Esc"))
+                            .child(tools.py_1().text_color(rgb(INK))),
+                    ),
+            )
     }
 
     fn counts(&self) -> Option<Stateful<Div>> {
@@ -283,26 +275,29 @@ impl Composer {
             .overflow_x_scroll()
             .gap_2()
             .children(media.iter().enumerate().map(|(index, image)| {
+                let path = image.path.clone();
                 let mut tile = column()
                     .flex_shrink_0()
                     .w(px(64.))
                     .items_center()
                     .gap_0p5()
                     .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .w_full()
-                            .h(px(44.))
-                            .border_1()
-                            .border_color(rgb(EDGE))
-                            .overflow_hidden()
-                            .child(
-                                img(image.path.clone())
-                                    .size_full()
-                                    .object_fit(ObjectFit::Contain),
-                            ),
+                        self.control(
+                            format!("preview-image-{index}"),
+                            img(image.path.clone())
+                                .size_full()
+                                .object_fit(ObjectFit::Contain),
+                            false,
+                            !self.locked(),
+                            cx,
+                            move |this, window, cx| this.open_image(path.clone(), window, cx),
+                        )
+                        .p_0()
+                        .w_full()
+                        .h(px(44.))
+                        .border_1()
+                        .border_color(rgb(EDGE))
+                        .overflow_hidden(),
                     );
                 if removable {
                     let path = image.path.clone();

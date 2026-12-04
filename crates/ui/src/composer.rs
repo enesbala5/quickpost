@@ -5,6 +5,7 @@ mod scheduling;
 
 use std::{
     collections::HashMap,
+    path::PathBuf,
     time::{Duration, Instant},
 };
 
@@ -127,6 +128,8 @@ pub struct Composer {
     pub busy: Option<&'static str>,
     pub conflict: bool,
     pub preview: Option<Draft>,
+    pub image_preview: Option<PathBuf>,
+    pub window_fit: crate::window_fit::WindowFit,
     pub success: Option<Success>,
     pub reduced: bool,
     pub status_id: Option<String>,
@@ -171,7 +174,10 @@ impl Composer {
         });
         let active = cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active() {
+                // A cold launch can measure before Hyprland maps the window.
+                this.window_fit.invalidate();
                 this.poll(window, cx);
+                cx.notify();
             } else {
                 this.command(Command::Hide, window, cx);
             }
@@ -226,6 +232,8 @@ impl Composer {
             busy: None,
             conflict: false,
             preview: None,
+            image_preview: None,
+            window_fit: Default::default(),
             success: None,
             reduced,
             status_id: None,
@@ -277,6 +285,7 @@ impl Composer {
 
     pub fn screen(&mut self, screen: Screen, window: &mut Window, cx: &mut Context<Self>) {
         self.screen = screen;
+        self.image_preview = None;
         if self.screen != Screen::Preview {
             self.preview = None;
         }

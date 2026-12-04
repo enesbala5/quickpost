@@ -19,7 +19,7 @@ impl Composer {
     ) -> (Entity<InputState>, Subscription) {
         let editor = cx.new(|cx| {
             InputState::new(window, cx)
-                .multi_line(true)
+                .auto_grow(6, 18)
                 .placeholder("Write something…")
                 .default_value(text.to_owned())
         });
@@ -211,8 +211,26 @@ impl Composer {
         cx.notify();
     }
 
+    pub fn open_image(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        self.image_preview = Some(path);
+        self.pane_focus.focus(window);
+        cx.notify();
+    }
+
+    pub fn close_image(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.image_preview = None;
+        if self.screen == Screen::Compose {
+            self.focus_editor(window, cx);
+        } else {
+            self.pane_focus.focus(window);
+        }
+        cx.notify();
+    }
+
     pub fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.locked() && self.screen != Screen::Compose {
+        if self.image_preview.is_some() {
+            self.close_image(window, cx);
+        } else if !self.locked() && self.screen != Screen::Compose {
             if !self.conflict && !self.save_failed {
                 self.message = None;
             }
@@ -229,6 +247,13 @@ impl Composer {
         let plain = !m.control && !m.alt && !m.platform && !m.shift;
         let ctrl = m.control && !m.alt && !m.platform;
         let key = stroke.key.as_str();
+        if self.image_preview.is_some() {
+            if key == "escape" && plain {
+                self.escape(window, cx);
+                cx.stop_propagation();
+            }
+            return;
+        }
         let editor_focused = self.editor.read(cx).focus_handle(cx).is_focused(window);
         if editor_focused
             && self

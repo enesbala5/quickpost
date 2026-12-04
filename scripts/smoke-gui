@@ -4,7 +4,7 @@
 # Optional binary: scripts/smoke-gui --run /absolute/path/to/quickpost-ui
 # Never builds Cargo. Keeps isolated state/logs/PNGs in /tmp/quickpost-smoke.*.
 # Full coverage needs sibling quickpost CLI: text/paste/post; PNG-path import;
-# Esc/reopen and focus-loss persistence; CLI-set schedule + UI restart + receipt.
+# Shortcuts/schedule/image resizing, Esc/reopen, focus-loss persistence, and scheduled receipt.
 # Tests X11, not Wayland or hardware rendering. Requires Mesa lavapipe support.
 set -euo pipefail
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -169,8 +169,37 @@ try:
                         capture_output=True, text=True, timeout=5)
         ids = result.stdout.split()
         return ids[0] if ids else None
+    def focus_composer():
+        command('xdotool', 'windowfocus', '--sync', win)
+        # Mapping precedes GPUI's first paint and editor focus on Xvfb.
+        frame = str(work / 'ready.png')
+        def painted():
+            command('magick', 'import', '-silent', '-window', win, frame)
+            return int(command('magick', 'identify', '-format', '%k', frame)) > 1
+        until('composer first paint', painted)
+
     win = until('Quickpost window', window, 45)
-    command('xdotool', 'windowfocus', '--sync', win)
+    focus_composer()
+    def geometry():
+        lines = command('xdotool', 'getwindowgeometry', '--shell', win).splitlines()
+        values = dict(line.split('=', 1) for line in lines if '=' in line)
+        return int(values['WIDTH']), int(values['HEIGHT'])
+
+    def click(x, y):
+        command('xdotool', 'mousemove', '--window', win, str(x), str(y), 'click', '1')
+
+    compact = geometry()
+    command('xdotool', 'key', '--clearmodifiers', '--repeat', '10', 'Return')
+    until('composer grows with multiline text', lambda: geometry()[1] > compact[1] + 50)
+    command('xdotool', 'key', '--clearmodifiers', 'ctrl+a', 'BackSpace')
+    until('composer shrinks when text is removed', lambda: geometry() == compact)
+    # Use the button: Xvfb/xdotool can synthesize Alt+F1 for the F1 keysym.
+    click(compact[0] - 169, compact[1] - 26)
+    until('composer grows for keyboard shortcuts', lambda: geometry()[1] > compact[1])
+    command('magick', 'import', '-silent', '-window', win, str(work / 'shortcuts.png'))
+    command('xdotool', 'key', '--clearmodifiers', 'Escape')
+    until('composer shrinks when shortcuts close', lambda: geometry() == compact)
+    print('PASS: text and shortcuts expand the window; clearing text and Esc restore its size', flush=True)
     prefix, pasted = 'Quickpost isolated smoke ', 'clipboard payload'
     expected = prefix + pasted
     command('xdotool', 'type', '--clearmodifiers', '--delay', '35', '--', prefix)
@@ -216,9 +245,10 @@ try:
     # scheduling through the public CLI while the UI is stopped (no stale edit).
     if not cli.is_file():
         raise RuntimeError('Extended schedule smoke needs sibling quickpost CLI; never builds it')
+    command('xdotool', 'mousemove', '0', '0')
     ui = spawn([str(binary)], 'ui-image.log', cwd=str(root))
     win = until('image-test composer window', window, 45)
-    command('xdotool', 'windowfocus', '--sync', win)
+    focus_composer()
     image_text = 'Scheduled isolated image smoke'
     command('xdotool', 'type', '--clearmodifiers', '--delay', '35', '--', image_text)
     until('image-test text persisted', lambda: state()['draft']['text'] == image_text)
@@ -242,9 +272,36 @@ try:
         assert draft['text'] == image_text, draft
         return draft
     image_draft = until('PNG path imported into managed media', imported)
+    with_thumbnail = until('composer grows to fit attachment',
+                           lambda: geometry() if geometry()[1] > compact[1] + 40 else None)
     # Allow asynchronous thumbnail decoding before the review capture.
     time.sleep(0.5)
     command('magick', 'import', '-silent', '-window', win, str(work / 'composer-thumbnail.png'))
+
+    click(45, with_thumbnail[1] - 90)
+    expanded = until('image preview expands window',
+                     lambda: geometry() if geometry()[0] > with_thumbnail[0] else None)
+    assert expanded[1] > with_thumbnail[1], expanded
+    command('magick', 'import', '-silent', '-window', win, str(work / 'image-preview.png'))
+    command('xdotool', 'key', '--clearmodifiers', 'Escape')
+    until('Escape returns to original composer size', lambda: geometry() == with_thumbnail)
+    click(45, with_thumbnail[1] - 90)
+    until('image preview reopens', lambda: geometry() == expanded)
+    click(expanded[0] - 45, 17)
+    until('close button returns to composer', lambda: geometry() == with_thumbnail)
+    assert state()['draft'] == image_draft, state()
+    print('PASS: attachment opens an expanded preview; Esc and close button restore composer', flush=True)
+
+    command('xdotool', 'key', '--clearmodifiers', 'ctrl+shift+Return')
+    picker_height = until('window grows for schedule picker',
+                          lambda: geometry()[1] if geometry()[1] > with_thumbnail[1] else None)
+    command('magick', 'import', '-silent', '-window', win, str(work / 'schedule-picker.png'))
+    click(60, picker_height - 46)
+    until('picker saves the selected time', lambda: state()['draft'].get('schedule'))
+    until('composer returns from picker with room for schedule summary',
+          lambda: with_thumbnail[1] < geometry()[1] < picker_height)
+    image_draft = state()['draft']
+    print('PASS: picker expands, saves the selected time, and shrinks to fit the summary', flush=True)
     command('xdotool', 'key', '--clearmodifiers', 'Escape')
     until('Esc hides composer', lambda: ui.poll() is not None, 12)
     assert ui.returncode == 0, ui.returncode

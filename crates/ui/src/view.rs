@@ -8,14 +8,14 @@ pub(crate) use channels::{Assets, ChannelMotion};
 mod panels;
 
 use gpui::{
-    Context, Div, FontWeight, InteractiveElement, IntoElement, ParentElement, Render, SharedString,
-    Stateful, StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder, px, rgb,
-    rgba,
+    Context, Div, FontWeight, InteractiveElement, IntoElement, ObjectFit, ParentElement, Pixels,
+    Render, SharedString, Size, Stateful, StatefulInteractiveElement, Styled, StyledImage, Window,
+    div, img, prelude::FluentBuilder, px, rgb, rgba, size,
 };
 
 use crate::{
     composer::{Composer, Notice, Screen},
-    receipt,
+    receipt, window_fit,
 };
 
 /// RGBA; match Vicinae's 85% surface opacity and let Hyprland blur behind it.
@@ -37,15 +37,25 @@ const ERROR_TINT: u32 = 0xf277711a;
 const ERROR_RULE: u32 = 0xf2777152;
 const SHAKE_DURATION: Duration = Duration::from_millis(280);
 
+pub(super) fn compact_size() -> Size<Pixels> {
+    size(px(520.), px(200.))
+}
+
 impl Render for Composer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // Root already paints the translucent theme background.
-        let frame = div().size_full().text_color(rgb(INK)).id("composer-frame");
+        let frame = div().size_full().text_color(rgb(INK));
+        let compact = compact_size();
+        let display = window_fit::available_size(window, cx);
+        let width = compact.width.min((display.width * 0.95).floor());
         if let Some(result) = &self.success {
+            self.window_fit
+                .request(size(width, compact.height), window, cx);
             if !self.reduced {
                 window.request_animation_frame();
             }
             return frame
+                .id("receipt")
                 .flex()
                 .items_center()
                 .justify_center()
@@ -57,26 +67,85 @@ impl Render for Composer {
                 ));
         }
 
-        let content = match self.screen {
-            Screen::Compose => self.compose(window, cx),
-            Screen::Targets => self.target_picker(window, cx),
-            Screen::Schedule => self.schedule_picker(cx),
-            Screen::Reset => self.reset_prompt(cx),
-            Screen::Tools => self.tools(cx),
-            Screen::Preview => self.transform_preview(cx),
-        };
+        if let Some(path) = self.image_preview.clone() {
+            self.window_fit.request(
+                size(
+                    (display.width * 0.85).floor().min(px(1280.)).max(width),
+                    (display.height * 0.8).floor().min(px(900.)),
+                ),
+                window,
+                cx,
+            );
+            return frame
+                .id("image-preview")
+                .track_focus(&self.pane_focus)
+                .flex()
+                .flex_col()
+                .p_2()
+                .gap_2()
+                .child(
+                    row().justify_end().child(
+                        self.control(
+                            "image-close",
+                            row()
+                                .gap_1()
+                                .child(div().text_base().child("×"))
+                                .child(keycap("Esc")),
+                            false,
+                            true,
+                            cx,
+                            Self::close_image,
+                        ),
+                    ),
+                )
+                .child(
+                    div().relative().flex_1().min_h_0().child(
+                        img(path)
+                            .absolute()
+                            .inset_0()
+                            .size_full()
+                            .object_fit(ObjectFit::Contain),
+                    ),
+                );
+        }
 
-        frame
-            .track_focus(&self.pane_focus)
-            .flex()
-            .flex_col()
+        let (id, content) = match self.screen {
+            Screen::Compose => ("compose", self.compose(window, cx)),
+            Screen::Targets => ("targets", self.target_picker(window, cx)),
+            Screen::Schedule => ("schedule", self.schedule_picker(cx)),
+            Screen::Reset => ("reset", self.reset_prompt(cx)),
+            Screen::Tools => ("tools-panel", self.tools(cx)),
+            Screen::Preview => ("transform-preview", self.transform_preview(cx)),
+        };
+        let max_height = display.height.floor();
+        let content = column()
+            .w_full()
+            .flex_shrink_0()
             .px_4()
             .pt_3()
             .pb_2()
             .gap_2()
+            .child(content)
+            .when_some(self.banner(window, cx), |frame, banner| frame.child(banner));
+
+        let fit = self.window_fit.clone();
+        frame
+            .on_children_prepainted(move |bounds, window, cx| {
+                // Fit the natural content (including notices), not the current viewport.
+                let height = bounds[0]
+                    .size
+                    .height
+                    .ceil()
+                    .max(compact.height)
+                    .min(max_height);
+                fit.request(size(width, height), window, cx);
+            })
+            .id(id)
+            .track_focus(&self.pane_focus)
+            .flex()
+            .flex_col()
             .overflow_hidden()
             .child(content)
-            .when_some(self.banner(window, cx), |frame, banner| frame.child(banner))
     }
 }
 
