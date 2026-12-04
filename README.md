@@ -30,7 +30,7 @@ quickpost post --json                   # REAL submission of the current draft
 quickpost post --text 'Tomorrow’s update' --schedule '2030-04-12T09:00:00+02:00' --json
 ```
 
-A new prefill refuses to overwrite an unfinished draft unless you pass `--replace`. Paste image bytes, a standalone image path (spaces OK), or a local file URI for a preview. Quickpost keeps a private copy; resetting never deletes the original. `Esc` or moving focus to another window saves locally and hides the popup. `Enter` inserts a newline, `Ctrl+Enter` submits in the current mode (Draft or Post), `Shift+Tab` switches mode, `Ctrl+Tab` or `Alt+←/→` cycles the icon-only destination tabs (hover for account names), `Ctrl+Shift+Enter` sets the time, and `F1` expands the full keymap. `Ctrl+C` copies a selection or asks before resetting. A confirmed result draws a small check or clock in the middle of the panel. An error banner lets you copy the diagnostic before it dismisses after 3.8 seconds; local save failures and draft conflicts stay visible so you can recover. Set `QUICKPOST_REDUCED_MOTION=1` for a static receipt and no error shake.
+A new prefill refuses to overwrite an unfinished draft unless you pass `--replace`. Paste image bytes, a standalone image path (spaces OK), or a local file URI for a preview. Quickpost keeps a private copy; resetting never deletes the original. `Esc` saves locally and hides the popup. The [Hyprland Lua bindings](examples/hyprland.lua) also dismiss it on outside clicks or when you press `Esc` while another window has focus. Hovering or switching focus with the keyboard leaves it open. If you use a custom Lua config, add the dismissal bindings from the example and reload Hyprland; the legacy Hyprlang example only handles `Esc` while focused. `Enter` inserts a newline, `Ctrl+Enter` submits in the current mode (Draft or Post), `Shift+Tab` switches mode when the active connector supports both, `Ctrl+Tab` or `Alt+←/→` cycles the icon-only destination tabs (hover for account names), `Ctrl+Shift+Enter` sets the time, and `F1` expands the full keymap. `Ctrl+C` copies a selection or asks before resetting. A confirmed result draws a small check or clock in the middle of the panel. An error banner lets you copy the diagnostic before it dismisses after 3.8 seconds; local save failures and draft conflicts stay visible so you can recover. Set `QUICKPOST_REDUCED_MOTION=1` for a static receipt and no error shake.
 
 Type `/` at the start of the draft or after whitespace to open composer commands. Type to filter, use `↑`/`↓` and `Enter` (or click) to choose, and `Esc` to return without changing the draft. Try `/schedule`, `/targets`, `/attach`, `/tools`, `/mode`, `/shortcuts`, or `/reset`. Reset still asks for confirmation; none of these commands sends a post. Type `//` to insert a literal slash where the menu would open. Slashes inside words and URLs, and pasted text, stay literal.
 
@@ -38,7 +38,7 @@ Errors, pending acceptance, and uncertain outcomes are not successes. The draft 
 
 ## Extend it
 
-A **publisher** is a module; a **destination** is a platform/account advertised by that publisher. The default is `zernio:x:default`. Linked modules are **trusted local executables** with access to your files and process environment. Catalog discovery never links or runs a module. There is no sandbox. Link only code you trust.
+A **publisher** is a module; a **destination** is a platform/account advertised by that publisher. Use `/targets` to pick by name. Providers can declare an `accountLabel` to show the handle in the picker and composer. The default is `zernio:x:default`. Linked modules are **trusted local executables** with access to your files and process environment. Catalog discovery never links or runs a module. There is no sandbox. Link only code you trust.
 
 ```sh
 quickpost module link ./examples/local-publisher
@@ -52,7 +52,7 @@ quickpost transform trim-text           # preview; pass --apply to commit
 - [Transform](examples/trim-text/) and [status](examples/char-count/) modules can propose text/media replacements or contribute footer items. An AI rewrite belongs in a transform, not the editor or publisher.
 - `quickpost --skill` is the installed agent manual: commands, side effects, JSON results, error exits and safe retry behavior. `--help` works for each command group.
 
-Start with the [standalone adapter template](templates/adapter/). See [marketplace discovery](apps/web/README.md) for publication, naming and exporting the standalone repositories.
+Start with the [standalone adapter template](templates/adapter/). For private bookmarks, run `quickpost module link ./adapters/karakeep` from this checkout. This adds the Karakeep tab without changing your selected target. See [Karakeep setup](adapters/karakeep/) for the runtime credentials. See [marketplace discovery](apps/web/README.md) for publication, naming and exporting the standalone repositories.
 
 ## Repository and verification
 
@@ -68,7 +68,7 @@ Drafts and media use `$XDG_STATE_HOME/quickpost`; module links use `$XDG_CONFIG_
 
 ```sh
 scripts/dev-env cargo test --locked --workspace
-node --test adapters/zernio/index.test.mjs templates/adapter/index.test.mjs sdk/js/index.test.mjs
+node --test adapters/*/index.test.mjs templates/adapter/index.test.mjs sdk/js/index.test.mjs
 scripts/demo --headless
 scripts/smoke-gui --run   # NixOS: exercise the built popup on a private Xvfb display
 ```

@@ -4,7 +4,7 @@
 # Optional binary: scripts/smoke-gui --run /absolute/path/to/quickpost-ui
 # Never builds Cargo. Keeps isolated state/logs/PNGs in /tmp/quickpost-smoke.*.
 # Full coverage needs sibling quickpost CLI: text/paste/post; PNG-path import;
-# Shortcuts/schedule/image resizing, Esc/reopen, focus-loss persistence, and scheduled receipt.
+# Shortcuts/schedule/image resizing, Esc/reopen, focus-loss survival, and scheduled receipt.
 # Tests X11, not Wayland or hardware rendering. Requires Mesa lavapipe support.
 set -euo pipefail
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -85,6 +85,7 @@ for key in ('HOME', 'XDG_RUNTIME_DIR', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'XDG
     Path(env[key]).mkdir(mode=0o700)
 qp = Path(env['QUICKPOST_HOME'])
 provider = (root / 'examples/local-publisher').resolve()
+karakeep = (root / 'adapters/karakeep').resolve()
 state_path = qp / 'state/state.json'
 cli = binary.with_name('quickpost')
 children = []
@@ -124,7 +125,8 @@ def state():
 try:
     # Prefer the public CLI; none of these commands invokes a provider or UI.
     if cli.is_file() and os.access(cli, os.X_OK):
-        for args in [('module', 'link', str(provider)), ('module', 'unlink', 'zernio'),
+        for args in [('module', 'link', str(provider)), ('module', 'link', str(karakeep)),
+                     ('module', 'unlink', 'zernio'),
                      ('target', 'select', 'local-publisher:x:default')]:
             output = command(str(cli), '--json', *args)
             with open(work / 'cli-seed.log', 'a') as log:
@@ -135,7 +137,8 @@ try:
         (qp / 'config').mkdir(mode=0o700)
         (qp / 'state').mkdir(mode=0o700)
         (qp / 'config/modules.json').write_text(json.dumps({'version': 1, 'links': [
-            {'id': 'local-publisher', 'path': str(provider)}]}))
+            {'id': 'local-publisher', 'path': str(provider)},
+            {'id': 'karakeep', 'path': str(karakeep)}]}))
         state_path.write_text(json.dumps({'draft': {'revision': 0, 'publisher': 'local-publisher',
             'target': {'platformId': 'x', 'accountId': 'default'}, 'text': '', 'media': []},
             'last_receipt': None, 'unresolved_revision': None}))
@@ -189,6 +192,14 @@ try:
         command('xdotool', 'mousemove', '--window', win, str(x), str(y), 'click', '1')
 
     compact = geometry()
+    command('xdotool', 'key', '--clearmodifiers', 'alt+Left')
+    until('Karakeep selected', lambda: state()['draft']['publisher'] == 'karakeep')
+    command('xdotool', 'type', '--clearmodifiers', '--delay', '40', '--', '/targets')
+    command('xdotool', 'key', '--clearmodifiers', 'Return')
+    click(70, 54)  # X @example, the first named destination
+    until('clicked named X account', lambda: state()['draft']['publisher'] == 'local-publisher')
+    assert state()['draft']['text'] == '', state()
+    print('PASS: /targets opens named destinations and the account row selects without sending', flush=True)
     command('xdotool', 'key', '--clearmodifiers', '--repeat', '10', 'Return')
     until('composer grows with multiline text', lambda: geometry()[1] > compact[1] + 50)
     command('xdotool', 'key', '--clearmodifiers', 'ctrl+a', 'BackSpace')
@@ -207,9 +218,21 @@ try:
     # Slash commands are transient: filtering/navigating must not edit or send the draft.
     saved = state()
     command('xdotool', 'key', '--clearmodifiers', 'slash')
-    until('slash palette opens after whitespace', lambda: geometry()[1] > compact[1])
+    palette_size = until('slash palette opens after whitespace',
+                         lambda: geometry() if geometry()[1] > compact[1] else None)
     command('magick', 'import', '-silent', '-window', win, str(work / 'slash-palette.png'))
-    command('xdotool', 'type', '--clearmodifiers', '--', 'not-a-command')
+
+    def assert_palette_size(query):
+        command('xdotool', 'key', '--clearmodifiers', 'ctrl+a')
+        command('xdotool', 'type', '--clearmodifiers', '--', query)
+        # Sample several frames to catch deferred native resizes after typing.
+        for _ in range(5):
+            time.sleep(0.05)
+            actual = geometry()
+            assert actual == palette_size, (query, actual, palette_size)
+
+    assert_palette_size('sch')
+    assert_palette_size('not-a-command')
     command('xdotool', 'key', '--clearmodifiers', 'Return', 'ctrl+Return', 'Escape')
     assert state() == saved and ui.poll() is None, state()
     command('xdotool', 'type', '--clearmodifiers', '--delay', '40', '--', '/s')
@@ -219,7 +242,7 @@ try:
     until('Esc returns to the unchanged composer', lambda: geometry() == compact)
     assert state() == saved, state()
     command('xdotool', 'type', '--clearmodifiers', '--delay', '40', '--', '/sch')
-    until('filtered palette settles', lambda: geometry() == compact)
+    until('filtered palette opens at the same size', lambda: geometry() == palette_size)
     click(75, 98)  # first filtered row beneath the one-line draft preview and query
     until('click opens the schedule picker', lambda: geometry()[1] > shortcuts_size[1])
     command('xdotool', 'key', '--clearmodifiers', 'Escape')
@@ -239,10 +262,10 @@ try:
     until('typed + pasted draft persisted', lambda: state()['draft']['text'] == expected)
     shutil.copyfile(state_path, work / 'draft-before-send.json')
     print('PASS: real typing + isolated clipboard paste persisted', flush=True)
-    for platform in ('threads', 'x'):
+    for publisher, platform in (('local-publisher', 'threads'), ('karakeep', 'karakeep'), ('local-publisher', 'x')):
         command('xdotool', 'key', '--clearmodifiers', 'ctrl+Tab')
-        until(f'{platform} channel selected', lambda: state()['draft']['target']['platformId'] == platform)
-        assert state()['draft']['text'] == expected, state()
+        until(f'{publisher}:{platform} channel selected', lambda: state()['draft']['target']['platformId'] == platform)
+        assert state()['draft']['publisher'] == publisher and state()['draft']['text'] == expected, state()
         command('magick', 'import', '-silent', '-window', win, str(work / f'channel-{platform}.png'))
     print('PASS: icon tabs switch destinations without changing text', flush=True)
     command('magick', 'import', '-silent', '-window', win, str(work / 'composer.png'))
@@ -344,12 +367,23 @@ try:
     command('xdotool', 'type', '--clearmodifiers', '--', '!')
     image_text += '!'
     # X11 PointerRoot (1) takes focus away without a second app or window manager.
-    command('xdotool', 'windowfocus', '1')
-    until('focus loss hides composer', lambda: ui.poll() is not None, 12)
+    command('xdotool', 'mousemove', '0', '0', 'windowfocus', '1')
+    command('xdotool', 'key', '--clearmodifiers', 'a')
+    until('latest edit autosaves without focus', lambda: state()['draft']['text'] == image_text)
+    try:
+        ui.wait(timeout=0.5)
+    except sp.TimeoutExpired:
+        pass
+    else:
+        raise RuntimeError('Focus loss closed the composer without an outside click or Esc')
+    assert window() == win
+    command('xdotool', 'windowfocus', '--sync', win)
+    command('xdotool', 'key', '--clearmodifiers', 'Escape')
+    until('Esc hides the refocused composer', lambda: ui.poll() is not None, 12)
     assert ui.returncode == 0, ui.returncode
     assert state()['draft']['text'] == image_text, state()
     assert state()['draft']['media'] == image_draft['media'], state()
-    print('PASS: focus loss closed the composer and retained the latest edit and media', flush=True)
+    print('PASS: focus loss and a non-Esc key left the composer open; Esc retained the edit and media', flush=True)
 
     at = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=1)).isoformat(timespec='seconds')
     output = command(str(cli), '--json', 'draft', 'set', '--schedule', at)
