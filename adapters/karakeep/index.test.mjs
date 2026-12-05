@@ -13,7 +13,18 @@ const key = 'offline-test-key';
 const privateText = 'Private fixture: naïve Café';
 const input = { requestId: 'test', target: { platformId: 'karakeep', accountId: 'default' }, text: privateText, media: [] };
 const envelope = (method = 'save', changes = {}) => ({ version: 1, method, input: { ...input, ...changes } });
-const saved = (content = { type: 'text', text: privateText }) => JSON.stringify({ id: 'bookmark-1', content });
+const saved = (content = { type: 'text', text: privateText }, title) => JSON.stringify({ id: 'bookmark-1', content, title });
+const imageBytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR1sAAAAASUVORK5CYII=', 'base64');
+const asset = { type: 'asset', assetId: 'asset-1', assetType: 'image', fileName: 'image.png' };
+const uploaded = JSON.stringify({ assetId: asset.assetId, contentType: 'image/png', fileName: asset.fileName, size: imageBytes.length });
+
+async function imageMedia(t) {
+  const home = await mkdtemp(join(tmpdir(), 'quickpost-karakeep-'));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const path = join(home, 'private.png');
+  await writeFile(path, imageBytes);
+  return [{ path, mime: 'image/png' }];
+}
 
 async function invoke(request, address, env = {}) {
   const [program, ...args] = manifest.command;
@@ -38,10 +49,12 @@ async function invoke(request, address, env = {}) {
 async function fixture(t, reply) {
   const calls = [];
   const server = createServer(async (req, res) => {
-    let raw = '';
-    req.setEncoding('utf8');
-    for await (const chunk of req) raw += chunk;
-    calls.push({ method: req.method, path: req.url, authorization: req.headers.authorization, body: raw ? JSON.parse(raw) : null });
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const raw = Buffer.concat(chunks);
+    const contentType = req.headers['content-type'];
+    const body = contentType === 'application/json' ? JSON.parse(raw.toString('utf8')) : { contentType, raw };
+    calls.push({ method: req.method, path: req.url, authorization: req.headers.authorization, body });
     reply(req, res);
   });
   server.listen(0, '127.0.0.1');
@@ -66,6 +79,52 @@ for (const [name, text, payload] of [
     assert.deepEqual(await invoke(envelope('save', { text }), address),
       { ok: true, result: { status: 'completed', reference: 'bookmark-1' } });
     assert.deepEqual(calls, [{ method: 'POST', path: '/api/v1/bookmarks', authorization: `Bearer ${key}`, body: payload }]);
+  });
+}
+
+for (const [name, text, title] of [
+  ['with a draft title', '  https://example.test/\n', '  https://example.test/\n'],
+  ['without a title', ' \n ', undefined],
+]) {
+  test(`uploads one image and creates a bookmark ${name}`, async t => {
+    const media = await imageMedia(t);
+    const { calls, address } = await fixture(t, (req, res) => req.url === '/api/v1/assets'
+      ? res.writeHead(200).end(uploaded) : res.writeHead(201).end(saved(asset, title)));
+    assert.deepEqual(await invoke(envelope('save', { text, media }), address),
+      { ok: true, result: { status: 'completed', reference: 'bookmark-1' } });
+    assert.equal(calls.length, 2);
+    const [upload, create] = calls;
+    assert.equal(upload.method, 'POST');
+    assert.equal(upload.path, '/api/v1/assets');
+    assert.equal(upload.authorization, `Bearer ${key}`);
+    const boundary = /^multipart\/form-data; boundary=([\w-]+)$/.exec(upload.body.contentType)?.[1];
+    assert.ok(boundary);
+    const header = Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="image.png"\r\nContent-Type: image/png\r\n\r\n`);
+    assert.deepEqual(upload.body.raw, Buffer.concat([header, imageBytes, Buffer.from(`\r\n--${boundary}--\r\n`)]));
+    assert.deepEqual(create, { method: 'POST', path: '/api/v1/bookmarks', authorization: `Bearer ${key}`,
+      body: title === undefined ? asset : { ...asset, title } });
+  });
+}
+
+for (const [name, reply, code, paths] of [
+  ['asset permission denied', (_req, res) => res.writeHead(403).end(), 'auth_error', ['/api/v1/assets']],
+  ['asset too big for server', (_req, res) => res.writeHead(413).end(), 'rejected', ['/api/v1/assets']],
+  ['upload response missing ID', (_req, res) => res.writeHead(200).end('{}'), 'outcome_unknown', ['/api/v1/assets']],
+  ['upload connection lost', req => req.socket.destroy(), 'outcome_unknown', ['/api/v1/assets']],
+  ['bookmark response has wrong asset', (_req, res) => res.writeHead(201).end(saved({ ...asset, assetId: 'other' }, privateText)),
+    'outcome_unknown', ['/api/v1/assets', '/api/v1/bookmarks']],
+  ['bookmark response has wrong title', (_req, res) => res.writeHead(201).end(saved(asset, 'other')),
+    'outcome_unknown', ['/api/v1/assets', '/api/v1/bookmarks']],
+  ['bookmark connection lost', req => req.socket.destroy(), 'outcome_unknown', ['/api/v1/assets', '/api/v1/bookmarks']],
+]) {
+  test(`${name}: does not retry or continue after failure`, async t => {
+    const media = await imageMedia(t);
+    const { calls, address } = await fixture(t, (req, res) => {
+      if (paths.length === 2 && req.url === '/api/v1/assets') res.writeHead(200).end(uploaded);
+      else reply(req, res);
+    });
+    expectError(await invoke(envelope('save', { media }), address), code);
+    assert.deepEqual(calls.map(call => call.path), paths);
   });
 }
 
@@ -99,7 +158,11 @@ test('rejects invalid requests, unsupported operations and invalid configuration
     [envelope('save', { target: { ...input.target, accountId: 'other' } }), 'invalid_input'],
     [envelope('draft'), 'INVALID_PROTOCOL'],
     [envelope('draft', { media, schedule }), 'INVALID_PROTOCOL'],
-    [envelope('save', { media }), 'unsupported_media'],
+    [envelope('save', { media: [...media, ...media] }), 'unsupported_media'],
+    [envelope('save', { media: [{ ...media[0], mime: 'video/mp4' }] }), 'unsupported_media'],
+    [envelope('save', { media }), 'invalid_media'],
+    [envelope('save', { media, text: 'a'.repeat(1001) }), 'invalid_input'],
+    [envelope('save', { media, schedule }), 'unsupported_schedule'],
     [envelope('save', { schedule }), 'unsupported_schedule'],
     [envelope(), 'configuration', { KARAKEEP_API_KEY: '' }],
     [envelope(), 'configuration', { KARAKEEP_SERVER_ADDR: '' }],

@@ -1,4 +1,5 @@
-import { closeSync, constants, fstatSync, openSync, readFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { closeSync, constants, fstatSync, openSync, readFileSync, readSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { homedir } from 'node:os';
@@ -9,8 +10,52 @@ function fail(code, message) {
   throw Object.assign(new Error(message), { code });
 }
 
-function unknown() {
-  fail('outcome_unknown', 'Karakeep may have saved this bookmark. Check Karakeep before trying again.');
+const imageExtensions = new Map([
+  ['image/png', 'png'], ['image/jpeg', 'jpg'], ['image/webp', 'webp'], ['image/gif', 'gif'],
+]);
+const maxImageBytes = 32 * 1024 * 1024;
+const validId = value => typeof value === 'string' && /^[a-z\d_-]{1,128}$/i.test(value);
+
+function unknown(upload = false) {
+  fail('outcome_unknown', upload
+    ? 'Karakeep may have stored the image, but no bookmark was requested. Check Karakeep before trying again.'
+    : 'Karakeep may have saved this bookmark. Check Karakeep before trying again.');
+}
+
+function prepareImage(media, text) {
+  if (media.length !== 1 || !imageExtensions.has(media[0].mime)) {
+    fail('unsupported_media', 'Karakeep accepts one PNG, JPEG, WebP, or GIF image per bookmark.');
+  }
+  if (text.length > 1000) fail('invalid_input', 'Karakeep image titles must be 1,000 characters or fewer.');
+
+  const { path, mime } = media[0];
+  let fd, bytes;
+  try {
+    fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
+    const stat = fstatSync(fd);
+    if (!stat.isFile() || stat.size === 0 || stat.size > maxImageBytes) throw new Error();
+    bytes = Buffer.alloc(stat.size + 1);
+    let offset = 0;
+    while (offset < bytes.length) {
+      const count = readSync(fd, bytes, offset, bytes.length - offset);
+      if (count === 0) break;
+      offset += count;
+    }
+    if (offset !== stat.size) throw new Error();
+    bytes = bytes.subarray(0, offset);
+  } catch {
+    fail('invalid_media', 'Use a readable, nonempty image file no larger than 32 MiB.');
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+  const fileName = `image.${imageExtensions.get(mime)}`;
+  const boundary = `quickpost-${randomUUID()}`;
+  const body = Buffer.concat([
+    Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${fileName}"\r\nContent-Type: ${mime}\r\n\r\n`),
+    bytes,
+    Buffer.from(`\r\n--${boundary}--\r\n`),
+  ]);
+  return { body, contentType: `multipart/form-data; boundary=${boundary}`, fileName };
 }
 
 function bookmark(text) {
@@ -79,11 +124,11 @@ function connection(env) {
       !(origin.protocol === 'https:' || (origin.protocol === 'http:' && loopback))) {
     fail('configuration', 'Use an HTTPS Karakeep origin (HTTP is only allowed on loopback).');
   }
-  return { key, endpoint: new URL('/api/v1/bookmarks', origin) };
+  return { key, origin };
 }
 
-function send({ endpoint, key }, payload, signal) {
-  const body = JSON.stringify(payload);
+function send({ origin, key }, path, body, contentType, signal) {
+  const endpoint = new URL(path, origin);
   const request = endpoint.protocol === 'https:' ? httpsRequest : httpRequest;
   // One request on a fresh connection. Unlike fetch, this can't internally
   // replay a POST after a 421 response.
@@ -92,7 +137,7 @@ function send({ endpoint, key }, payload, signal) {
       method: 'POST', agent: false, signal,
       headers: {
         Authorization: `Bearer ${key}`,
-        'Content-Type': 'application/json',
+        'Content-Type': contentType,
         'Content-Length': Buffer.byteLength(body),
       },
     }, res => {
@@ -104,24 +149,47 @@ function send({ endpoint, key }, payload, signal) {
   });
 }
 
-async function readBookmark(response) {
-  let size = 0;
-  const chunks = [];
-  for await (const chunk of response) {
-    size += chunk.length;
-    if (size > 2 * 1024 * 1024) unknown();
-    chunks.push(chunk);
+async function readJson(response, upload = false) {
+  try {
+    let size = 0;
+    const chunks = [];
+    for await (const chunk of response) {
+      size += chunk.length;
+      if (size > 2 * 1024 * 1024) throw new Error();
+      chunks.push(chunk);
+    }
+    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  } catch { unknown(upload); }
+}
+
+function checkRejection(status, upload = false) {
+  if (status === 401 || status === 403) {
+    fail('auth_error', `Karakeep denied the request. Check the API key, ${upload ? 'asset' : 'bookmark'} write access, and account limits.`);
   }
-  return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  if (status === 400) fail('rejected', `Karakeep rejected the ${upload ? 'image upload' : 'bookmark request'}.`);
+  if (upload && status === 413) fail('rejected', 'The image exceeds your Karakeep server’s upload limit.');
+  if (status === 429) fail('rate_limited', 'Karakeep rejected the request due to rate limits.');
+}
+
+async function uploadImage(config, image, signal) {
+  let response;
+  try { response = await send(config, '/api/v1/assets', image.body, image.contentType, signal); }
+  catch { unknown(true); }
+  checkRejection(response.statusCode, true);
+  if (response.statusCode !== 200) unknown(true);
+  const uploaded = await readJson(response, true);
+  if (!validId(uploaded?.assetId)) unknown(true);
+  if (!imageExtensions.has(uploaded.contentType)) fail('rejected', 'Karakeep did not recognize the upload as an image.');
+  return uploaded.assetId;
 }
 
 export async function save(input) {
   if (input.target.platformId !== 'karakeep' || input.target.accountId !== 'default') {
     fail('invalid_input', 'Select the default Karakeep destination.');
   }
-  if (input.media.length) fail('unsupported_media', 'Remove attachments before posting to Karakeep.');
   if (Object.hasOwn(input, 'schedule')) fail('unsupported_schedule', 'Remove the schedule before posting to Karakeep.');
-  const payload = bookmark(input.text);
+  const image = input.media.length ? prepareImage(input.media, input.text) : null;
+  let payload = image ? null : bookmark(input.text);
   const config = connection(settings(process.env));
 
   // Leave time to report uncertainty before the Quickpost host's 30s deadline.
@@ -129,21 +197,25 @@ export async function save(input) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 15_000);
   try {
-    let response;
-    try { response = await send(config, payload, controller.signal); } catch { unknown(); }
-    const status = response.statusCode;
-    if (status === 401 || status === 403) {
-      fail('auth_error', 'Karakeep denied the request. Check the API key, bookmark write access, and account limits.');
+    if (image) {
+      const assetId = await uploadImage(config, image, controller.signal);
+      payload = { type: 'asset', assetType: 'image', assetId, fileName: image.fileName };
+      if (input.text.trim()) payload.title = input.text;
     }
-    if (status === 400) fail('rejected', 'Karakeep rejected the bookmark request.');
-    if (status === 429) fail('rate_limited', 'Karakeep rejected the request due to rate limits.');
+    let response;
+    try {
+      response = await send(config, '/api/v1/bookmarks', JSON.stringify(payload), 'application/json', controller.signal);
+    } catch { unknown(); }
+    const status = response.statusCode;
+    checkRejection(status);
     if (status !== 201 && !(status === 200 && payload.type === 'link')) unknown();
 
-    let saved;
-    try { saved = await readBookmark(response); } catch { unknown(); }
-    const field = payload.type === 'link' ? 'url' : 'text';
-    if (typeof saved?.id !== 'string' || !/^[a-z\d_-]{1,128}$/i.test(saved.id) ||
-        saved.content?.type !== payload.type || typeof saved.content[field] !== 'string') unknown();
+    const saved = await readJson(response);
+    const field = { asset: 'assetId', link: 'url', text: 'text' }[payload.type];
+    if (!validId(saved?.id) || saved.content?.type !== payload.type ||
+        typeof saved.content[field] !== 'string') unknown();
+    if (image && (saved.content.assetType !== 'image' ||
+        (Object.hasOwn(payload, 'title') && saved.title !== payload.title))) unknown();
     if (status === 200) {
       fail('already_exists', 'Karakeep returned an existing link bookmark, not a new creation. Check it in Karakeep.');
     }
