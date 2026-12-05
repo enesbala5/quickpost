@@ -24,6 +24,8 @@ Save this as `quickpost.json` alongside the executable/entrypoint. `quickpost mo
 
 Declare actions in display order; the first is the default. Each needs a unique `id` and a nonempty `label`; `schedule` defaults to false. Omitted or empty `methods` means no runnable actions. `transform` and `status` are reserved IDs. For example, `{"id":"spawn","label":"Start agent"}` handles `quickpost run my-publisher spawn`. Return `{"status":"completed","reference":"job-id"}` for confirmed custom actions; the host preserves the buffer.
 
+For compatibility, the host also reads v1 publisher manifests with `methods` as a list of `"post"` and/or `"draft"` strings. These actions do not advertise scheduling, and `post` is the default when both are present. Use action objects for new manifests.
+
 ### One method per invocation
 
 The process reads **one JSON envelope from stdin through EOF**, writes **one JSON envelope to stdout**, and exits. Do not write logging, prompts or progress to stdout. Keep responses small. The host bounds runtime, input and output; it does not retry the command. The protocol is internal to a trusted local machine: media paths are files, not public URLs. Modules are **not sandboxed** and inherit the user's process environment. Do not echo credentials, drafts or raw service responses in errors.

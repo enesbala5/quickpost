@@ -3,7 +3,7 @@ use super::{
     protocol::{decode_response, validate_dispatch},
     runner::run,
 };
-use crate::{Destination, Manifest, PostInput};
+use crate::{Action, Destination, Manifest, PostInput};
 use anyhow::{Context, Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -54,7 +54,42 @@ struct ManifestFile {
     targets: Vec<Destination>,
     name: Option<String>,
     #[serde(default)]
-    methods: Vec<crate::Action>,
+    methods: ManifestMethods,
+}
+
+// Installed v1 manifests can outlive the host (e.g. a Home Manager package).
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum ManifestMethods {
+    Declared(Vec<Action>),
+    Legacy(Vec<LegacyMethod>),
+}
+
+impl Default for ManifestMethods {
+    fn default() -> Self {
+        Self::Declared(vec![])
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum LegacyMethod {
+    Draft,
+    Post,
+}
+
+impl LegacyMethod {
+    fn into_action(self) -> Action {
+        let (id, label) = match self {
+            Self::Draft => ("draft", "Draft"),
+            Self::Post => ("post", "Post"),
+        };
+        Action {
+            id: id.into(),
+            label: label.into(),
+            schedule: false,
+        }
+    }
 }
 
 impl Registry {
@@ -356,9 +391,18 @@ fn read_manifest(dir: &Path) -> Result<Manifest> {
     if raw.kind == "publisher" && raw.targets.is_empty() {
         bail!("publisher has no targets");
     }
+    let methods = match raw.methods {
+        ManifestMethods::Declared(methods) => methods,
+        ManifestMethods::Legacy(methods) => {
+            // Post was the default when both legacy actions were available.
+            let mut actions: Vec<_> = methods.into_iter().map(LegacyMethod::into_action).collect();
+            actions.sort_by_key(|action| action.id != "post");
+            actions
+        }
+    };
     let mut distinct = std::collections::HashSet::new();
     if raw.name.as_ref().is_some_and(|n| n.trim().is_empty())
-        || raw.methods.iter().any(|m| {
+        || methods.iter().any(|m| {
             raw.kind != "publisher"
                 || !valid_id(&m.id)
                 || matches!(m.id.as_str(), "transform" | "status")
@@ -385,7 +429,7 @@ fn read_manifest(dir: &Path) -> Result<Manifest> {
         kind: raw.kind,
         command: raw.command,
         targets: raw.targets,
-        methods: raw.methods,
+        methods,
         name: raw.name,
     })
 }
@@ -402,9 +446,8 @@ fn checked_manifest(link: &Link) -> Result<Manifest> {
     if fs::canonicalize(&link.path).context("linked module directory is unavailable; restore it, relink its directory, or unlink the module")? != link.path {
         bail!("linked module path changed; relink its directory or unlink the module");
     }
-    let manifest = read_manifest(&link.path).context(
-        "cannot load linked module; fix quickpost.json, relink its directory, or unlink the module",
-    )?;
+    let manifest = read_manifest(&link.path)
+        .with_context(|| format!("cannot load module {}; check its quickpost.json", link.id))?;
     if manifest.id != link.id {
         bail!("linked module id changed; relink explicitly");
     }

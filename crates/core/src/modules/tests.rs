@@ -72,10 +72,39 @@ fn declared_publisher_methods_control_dispatch() {
         assert!(module.methods.is_empty());
         assert!(registry.invoke("example", "post", &input).is_err());
     }
+    for (methods, ids) in [
+        (json!(["post"]), vec!["post"]),
+        (json!(["draft", "post"]), vec!["post", "draft"]),
+    ] {
+        manifest["methods"] = methods;
+        fs::write(&path, serde_json::to_vec(&manifest).unwrap()).unwrap();
+        // Upgrade an already-linked module without rewriting its manifest.
+        let modules = registry.list().unwrap();
+        let loaded = modules
+            .iter()
+            .find(|module| module.id == "example")
+            .unwrap();
+        assert_eq!(
+            loaded
+                .methods
+                .iter()
+                .map(|m| m.id.as_str())
+                .collect::<Vec<_>>(),
+            ids
+        );
+        assert_eq!(loaded.methods[0].label, "Post");
+        assert!(!loaded.methods[0].schedule);
+        assert_eq!(
+            registry.invoke("example", "post", &input).unwrap()["status"],
+            "published"
+        );
+    }
     for invalid in [
         json!([{"id":"status","label":"Status"}]),
         json!([{"id":"x","label":"A"},{"id":"x","label":"B"}]),
-        json!(["post"]),
+        json!(["save"]),
+        json!(["post", "post"]),
+        json!(["post", {"id":"draft","label":"Draft"}]),
     ] {
         manifest["methods"] = invalid;
         fs::write(&path, serde_json::to_vec(&manifest).unwrap()).unwrap();
@@ -178,6 +207,8 @@ fn managed_adapter_shadows_mutable_link_and_receives_runtime_env() {
     fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
     let manifest = managed.join("quickpost.json");
     let mut value: Value = serde_json::from_slice(&fs::read(&manifest).unwrap()).unwrap();
+    // A declarative overlay can still point at a package built for the old host.
+    value["methods"] = json!(["post"]);
     value["command"] = json!([
         "sh",
         "-c",
