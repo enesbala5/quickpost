@@ -10,7 +10,7 @@ mod panels;
 use gpui::{
     Context, Div, FontWeight, InteractiveElement, IntoElement, ObjectFit, ParentElement, Pixels,
     Render, SharedString, Size, Stateful, StatefulInteractiveElement, Styled, StyledImage, Window,
-    div, img, prelude::FluentBuilder, px, rgb, rgba, size,
+    div, img, linear_color_stop, linear_gradient, prelude::FluentBuilder, px, rgb, rgba, size,
 };
 
 use crate::{
@@ -33,8 +33,7 @@ const RULE: u32 = 0xd2d1ca1a;
 const CAP: u32 = 0xd2d1ca0f;
 const WARNING: u32 = 0xd2b187;
 const ERROR: u32 = 0xf2a29d;
-const ERROR_TINT: u32 = 0xf277711a;
-const ERROR_RULE: u32 = 0xf2777152;
+const ERROR_TINT: u32 = 0xef44440d;
 const SHAKE_DURATION: Duration = Duration::from_millis(280);
 
 pub(super) fn compact_size() -> Size<Pixels> {
@@ -112,8 +111,10 @@ impl Render for Composer {
         let composing = self.screen == Screen::Compose;
         let palette = composing && self.slash_open;
         let animate = composing && !self.reduced;
+        let mut error = self.error_feedback(window, cx);
+        let has_error = error.is_some();
         let (id, content) = match self.screen {
-            Screen::Compose => ("compose", self.compose(window, cx)),
+            Screen::Compose => ("compose", self.compose(window, cx, error.take())),
             Screen::Targets => ("targets", self.target_picker(cx)),
             Screen::Schedule => ("schedule", self.schedule_picker(cx)),
             Screen::Reset => ("reset", self.reset_prompt(cx)),
@@ -128,8 +129,16 @@ impl Render for Composer {
             .pt_3()
             .pb_2()
             .gap_2()
+            .when(has_error, |el| {
+                el.bg(linear_gradient(
+                    180.,
+                    linear_color_stop(rgba(ERROR_TINT), 0.),
+                    linear_color_stop(rgba(ERROR_TINT & 0xffffff00), 0.5),
+                ))
+            })
+            .children(error)
             .child(content)
-            .when_some(self.banner(window, cx), |frame, banner| frame.child(banner));
+            .children(self.notice());
 
         let fit = self.window_fit.clone();
         frame
@@ -193,17 +202,44 @@ impl Composer {
             .child(label)
     }
 
-    fn banner(&mut self, window: &mut Window, cx: &Context<Self>) -> Option<Div> {
-        let (message, error) = if let Some(busy) = self.busy {
-            (busy.to_owned(), None)
-        } else {
-            match self.message.as_ref()? {
-                Notice::Info(text) => (text.clone(), None),
-                Notice::Error { text, start } => (text.clone(), Some(start.elapsed())),
-            }
+    fn notice(&self) -> Option<Div> {
+        let text = self
+            .busy
+            .map(str::to_owned)
+            .or_else(|| match &self.message {
+                Some(Notice::Info(text)) => Some(text.clone()),
+                _ => None,
+            })?;
+        Some(quiet(text).border_t_1().border_color(rgba(RULE)).pt_2())
+    }
+
+    fn destination_error(&self) -> Option<String> {
+        if self.screen != Screen::Compose {
+            return None;
+        }
+        self.status_error.clone().or_else(|| {
+            self.target().is_none().then(|| {
+                format!(
+                    "No publisher for {} · choose a configured destination",
+                    self.draft.target.platform_id
+                )
+            })
+        })
+    }
+
+    fn error_feedback(&mut self, window: &mut Window, cx: &Context<Self>) -> Option<Div> {
+        let (message, elapsed) = match &self.message {
+            Some(Notice::Error { text, start }) => (text.clone(), Some(start.elapsed())),
+            _ => (
+                self.module_error
+                    .clone()
+                    .or_else(|| self.destination_error())?,
+                None,
+            ),
         };
-        let can_copy = error.is_some() && !self.conflict && !self.save_failed;
-        let offset = error
+        let can_copy =
+            elapsed.is_some() && self.busy.is_none() && !self.conflict && !self.save_failed;
+        let offset = elapsed
             .filter(|elapsed| !self.reduced && *elapsed < SHAKE_DURATION)
             .map_or(0., |elapsed| {
                 window.request_animation_frame();
@@ -214,17 +250,7 @@ impl Composer {
             column()
                 .flex_shrink_0()
                 .gap_1()
-                .when(error.is_some(), |el| {
-                    el.rounded(px(5.))
-                        .border_1()
-                        .border_color(rgba(ERROR_RULE))
-                        .bg(rgba(ERROR_TINT))
-                        .px_2()
-                        .py_1()
-                })
-                .when(error.is_none(), |el| {
-                    el.border_t_1().border_color(rgba(RULE)).pt_2()
-                })
+                .text_color(rgb(ERROR))
                 .child(
                     row()
                         .gap_2()
@@ -236,7 +262,6 @@ impl Composer {
                                 .min_w_0()
                                 .text_sm()
                                 .line_clamp(3)
-                                .text_color(rgb(if error.is_some() { ERROR } else { MUTED }))
                                 .child(message),
                         )
                         .when(can_copy, |el| {

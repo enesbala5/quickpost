@@ -55,26 +55,25 @@ fn placeholder_line() -> Div {
 }
 
 impl Composer {
-    pub(super) fn compose(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    pub(super) fn compose(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        error: Option<Div>,
+    ) -> Div {
         let enabled = !self.locked() && !self.conflict;
         // The input owns caret movement, scrolling, selection, and platform IME.
         // Leave it writable while the clipboard worker holds a captured selection.
         let disabled = self.locked() && self.busy != Some("Reading clipboard…");
         let targets = self.targets();
         let target = targets.iter().find(|target| target.matches(&self.draft));
-        let available = target.is_some();
         let mode = self.mode();
+        let show_placeholder = error.is_none() && self.draft.text.is_empty();
         let editor = div()
             .relative()
             .w_full()
             .overflow_hidden()
-            .when(!self.slash_open, |el| {
-                el.min_h(px(6. * 23.)).on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, _, window, cx| this.focus_editor(window, cx)),
-                )
-            })
-            .when(self.draft.text.is_empty(), |el| {
+            .when(show_placeholder, |el| {
                 el.child(destination_placeholder(mode.as_ref(), target))
             })
             .child(
@@ -86,7 +85,7 @@ impl Composer {
                     .text_size(px(15.5))
                     .line_height(px(23.)),
             )
-            .when(self.draft.text.is_empty() && !self.slash_open, |el| {
+            .when(show_placeholder && !self.slash_open, |el| {
                 el.child(
                     quiet("Ctrl+V to paste · Ctrl+O to attach · type / for commands")
                         .absolute()
@@ -102,7 +101,8 @@ impl Composer {
             ));
             return column()
                 .gap_2()
-                .child(column().child(editor))
+                .children(error)
+                .child(editor)
                 .child(self.slash_palette(cx));
         }
 
@@ -253,19 +253,26 @@ impl Composer {
             );
 
         let body = if self.keys {
-            self.shortcuts(enabled, cx)
+            column()
+                .gap_2()
+                .children(error)
+                .child(self.shortcuts(enabled, cx))
         } else {
             column()
                 .gap_1()
-                .child(editor)
+                .child(
+                    column()
+                        .min_h(px(6. * 23.))
+                        .gap_1()
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _, window, cx| this.focus_editor(window, cx)),
+                        )
+                        .children(error)
+                        .child(editor),
+                )
                 .children(thumbs)
                 .children(schedule)
-                .when(!available, |el| {
-                    el.child(quiet(format!(
-                        "No publisher for {} · choose a configured destination",
-                        self.draft.target.platform_id
-                    )))
-                })
         };
 
         column().gap_1().child(body).child(chrome)
@@ -433,7 +440,7 @@ impl Composer {
         let count_label = limit
             .map(|limit| format!("{count} / {limit}"))
             .or_else(|| (count > 0).then(|| format!("{count} chars")));
-        if count_label.is_none() && self.status_items.is_empty() && self.status_error.is_none() {
+        if count_label.is_none() && self.status_items.is_empty() {
             return None;
         }
         Some(
@@ -462,10 +469,7 @@ impl Composer {
                             MUTED
                         }))
                         .child(item.text.clone())
-                }))
-                .when_some(self.status_error.clone(), |el, error| {
-                    el.child(div().text_color(rgb(WARNING)).truncate().child(error))
-                }),
+                })),
         )
     }
 

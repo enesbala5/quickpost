@@ -37,19 +37,31 @@ impl Composer {
             |host| (host.snapshot(), host.modules()),
             move |this, (draft, modules), window, cx| {
                 this.polling = false;
-                if let Ok(modules) = modules {
-                    if this.modules != modules {
-                        this.modules = modules;
-                        if this.status_id.as_ref().is_some_and(|id| {
-                            !this
-                                .modules
-                                .iter()
-                                .any(|m| &m.id == id && m.kind == "status")
-                        }) {
-                            this.status_id = None;
+                match modules {
+                    Ok(modules) => {
+                        if this.module_error.take().is_some() {
+                            cx.notify();
                         }
-                        this.refresh_status(window, cx);
-                        cx.notify();
+                        if this.modules != modules {
+                            this.modules = modules;
+                            if this.status_id.as_ref().is_some_and(|id| {
+                                !this
+                                    .modules
+                                    .iter()
+                                    .any(|m| &m.id == id && m.kind == "status")
+                            }) {
+                                this.status_id = None;
+                            }
+                            this.refresh_status(window, cx);
+                            cx.notify();
+                        }
+                    }
+                    Err(error) => {
+                        let text = format!("Loading modules: {error:#}");
+                        if this.module_error.as_deref() != Some(text.as_str()) {
+                            this.module_error = Some(text);
+                            cx.notify();
+                        }
                     }
                 }
                 let Ok(draft) = draft else {

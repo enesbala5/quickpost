@@ -117,6 +117,7 @@ pub struct Composer {
     preferred_mode: String,
     pub keys: bool,
     pub modules: Vec<Manifest>,
+    pub module_error: Option<String>,
     pub message: Option<Notice>,
     pub busy: Option<&'static str>,
     pub conflict: bool,
@@ -207,12 +208,9 @@ impl Composer {
         .detach();
         cx.defer_in(window, |this, window, cx| this.focus_editor(window, cx));
 
-        let (modules, message) = match modules {
+        let (modules, module_error) = match modules {
             Ok(modules) => (modules, None),
-            Err(error) => (
-                Vec::new(),
-                Some(Notice::Info(format!("Loading modules: {error:#}"))),
-            ),
+            Err(error) => (Vec::new(), Some(format!("Loading modules: {error:#}"))),
         };
         Self {
             host,
@@ -227,7 +225,8 @@ impl Composer {
             preferred_mode: String::new(),
             keys: false,
             modules,
-            message,
+            module_error,
+            message: None,
             busy: None,
             conflict: false,
             preview: None,
