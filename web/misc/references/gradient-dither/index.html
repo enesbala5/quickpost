@@ -1,0 +1,2065 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>quickpost — One keystroke. Post what matters.</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    /* Grounds */
+    --bg-page: #0d0e0d;
+    --bg-raised: #111311;
+    --bg-composer: #151715;
+    --bg-menu: #111211;
+    --bg-panel: #171917;
+    --bg-chip: #1b1c1b;
+
+    /* Ink */
+    --ink-primary: #e6e6e4;
+    --ink-secondary: #d2d1ca;
+    --ink-body: #8f918b;
+    --ink-muted: #767872;
+    --ink-faint: #5f625c;
+
+    /* Lines */
+    --line-hairline: #30312e;
+    --line-strong: #3a3c38;
+
+    /* Accents */
+    --accent-sage: #6f9386;
+    --accent-focus: #7fa890;
+    --accent-coral: #d48a6a;
+    --accent-moss: #8fa87f;
+    --accent-ochre: #9b8f7c;
+
+    /* States */
+    --state-post-fill: #4a4d48;
+    --state-post-border: #424741;
+    --state-tab-active: #30332f;
+    --state-post-ring: #222522;
+
+    /* Type */
+    --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  }
+
+  *, *::before, *::after {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  html {
+    background-color: var(--bg-page);
+    color: var(--ink-body);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: var(--bg-page);
+    min-height: 100vh;
+    overflow-x: hidden;
+    position: relative;
+  }
+
+  /* Swiss-style subtle structural dot & grid field running down the page */
+  .swiss-grid-bg {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 0;
+    background-image:
+      radial-gradient(circle, rgba(95, 98, 92, 0.22) 1px, transparent 1px),
+      linear-gradient(to right, rgba(48, 49, 46, 0.14) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(48, 49, 46, 0.14) 1px, transparent 1px);
+    background-size: 24px 24px, 144px 144px, 144px 144px;
+    mask-image: radial-gradient(ellipse 85% 75% at 50% 35%, rgba(0,0,0,0.85) 0%, rgba(0,0,0,0.25) 65%, transparent 100%);
+    -webkit-mask-image: radial-gradient(ellipse 85% 75% at 50% 35%, rgba(0,0,0,0.85) 0%, rgba(0,0,0,0.25) 65%, transparent 100%);
+  }
+
+  /* Main centred column: 68% wide, max 1240px */
+  .page-column {
+    position: relative;
+    z-index: 1;
+    width: 68%;
+    max-width: 1240px;
+    margin: 0 auto;
+  }
+
+  /* Subtle Stripe-style gradient washes behind key bands */
+  .gradient-band {
+    position: relative;
+  }
+
+  .gradient-wash {
+    position: absolute;
+    pointer-events: none;
+    z-index: 0;
+    filter: blur(72px);
+    opacity: 0.22;
+    transform: translateZ(0);
+  }
+
+  .gradient-wash--hero {
+    top: 320px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 960px;
+    height: 420px;
+    background:
+      radial-gradient(ellipse 45% 60% at 28% 45%, var(--accent-sage), transparent 70%),
+      radial-gradient(ellipse 40% 55% at 72% 55%, var(--accent-coral), transparent 70%),
+      radial-gradient(ellipse 50% 50% at 50% 50%, var(--accent-ochre), transparent 75%);
+  }
+
+  .gradient-wash--tour {
+    top: 60px;
+    right: -120px;
+    width: 640px;
+    height: 460px;
+    opacity: 0.18;
+    background:
+      radial-gradient(ellipse 55% 55% at 55% 45%, var(--accent-focus), transparent 72%),
+      radial-gradient(ellipse 40% 45% at 30% 70%, var(--accent-moss), transparent 75%);
+  }
+
+  .gradient-wash--speed {
+    top: 40px;
+    left: -100px;
+    width: 720px;
+    height: 360px;
+    opacity: 0.16;
+    background:
+      radial-gradient(ellipse 45% 55% at 75% 50%, var(--accent-coral), transparent 70%),
+      radial-gradient(ellipse 50% 60% at 30% 40%, var(--accent-sage), transparent 72%);
+  }
+
+  /* Navigation */
+  .site-nav {
+    padding-top: 28px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    position: relative;
+    z-index: 2;
+  }
+
+  .brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    text-decoration: none;
+    color: var(--ink-primary);
+    font-size: 20px;
+    line-height: 24px;
+    font-weight: 600;
+    letter-spacing: -0.4px;
+  }
+
+  .brand-emblem {
+    width: 22px;
+    height: 22px;
+    flex-shrink: 0;
+    color: var(--ink-primary);
+  }
+
+  .nav-links {
+    display: flex;
+    align-items: center;
+    gap: 32px;
+    list-style: none;
+  }
+
+  .nav-links a {
+    display: inline-flex;
+    align-items: center;
+    height: 44px;
+    font-size: 16px;
+    line-height: 20px;
+    font-weight: 400;
+    color: var(--ink-body);
+    text-decoration: none;
+    transition: color 120ms ease;
+  }
+
+  .nav-links a:hover,
+  .nav-links a:focus-visible {
+    color: var(--ink-primary);
+    outline: none;
+  }
+
+  /* Hero */
+  .hero {
+    margin-top: 112px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    position: relative;
+    z-index: 2;
+  }
+
+  .platform-strip {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 18px;
+  }
+
+  .platform-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 15px;
+    line-height: 20px;
+    font-weight: 400;
+    color: var(--ink-body);
+  }
+
+  .platform-item svg {
+    width: 14px;
+    height: 14px;
+    color: var(--ink-body);
+    flex-shrink: 0;
+  }
+
+  .hero-headline {
+    margin-top: 22px;
+    font-size: 64px;
+    line-height: 70px;
+    font-weight: 500;
+    letter-spacing: -1.9px;
+    color: var(--ink-primary);
+  }
+
+  .headline-line-mask {
+    display: block;
+    overflow: hidden;
+    padding-bottom: 4px;
+    margin-bottom: -4px;
+  }
+
+  .headline-line {
+    display: block;
+  }
+
+  .hero-lead {
+    margin-top: 24px;
+    max-width: 540px;
+    font-size: 17px;
+    line-height: 26px;
+    font-weight: 400;
+    color: var(--ink-body);
+  }
+
+  .install-bar {
+    margin-top: 34px;
+    display: inline-flex;
+    align-items: center;
+    gap: 18px;
+    height: 54px;
+    padding: 16px 22px;
+    background: var(--bg-raised);
+    border: 1px solid var(--line-strong);
+    cursor: pointer;
+    transition: border-color 150ms ease, background-color 150ms ease;
+  }
+
+  .install-bar:hover {
+    border-color: var(--ink-faint);
+  }
+
+  .install-cmd {
+    font-family: var(--font-mono);
+    font-size: 16px;
+    line-height: 22px;
+    font-weight: 400;
+    color: var(--ink-primary);
+    user-select: all;
+  }
+
+  .copy-chip {
+    font-family: var(--font-sans);
+    font-size: 13px;
+    line-height: 16px;
+    font-weight: 400;
+    color: var(--ink-body);
+    padding: 5px 10px;
+    border: 1px solid var(--line-strong);
+    background: transparent;
+    cursor: pointer;
+    transition: color 120ms ease, border-color 120ms ease, background-color 120ms ease;
+  }
+
+  .copy-chip.is-copied {
+    color: var(--bg-page);
+    background: var(--ink-primary);
+    border-color: var(--ink-primary);
+  }
+
+  /* Hero Composer Preview + Live Bayer Dither Frame */
+  .hero-composer-stage {
+    margin-top: 68px;
+    width: 100%;
+    max-width: 902px;
+    position: relative;
+    display: flex;
+    justify-content: center;
+    padding: 32px;
+  }
+
+  .dither-canvas-wrap {
+    position: absolute;
+    inset: 0;
+    border: 1px solid var(--line-hairline);
+    overflow: hidden;
+    z-index: 0;
+    background: var(--bg-page);
+  }
+
+  .dither-canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+  }
+
+  /* Composer Window */
+  .composer-window {
+    position: relative;
+    z-index: 2;
+    width: 100%;
+    max-width: 838px;
+    min-height: 302px;
+    background: var(--bg-composer);
+    border: 1px solid var(--line-hairline);
+    border-radius: 14px;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+    display: flex;
+    flex-direction: column;
+    text-align: left;
+    overflow: hidden;
+  }
+
+  .composer-menu {
+    height: 34px;
+    background: var(--bg-menu);
+    border-bottom: 1px solid var(--line-hairline);
+    padding: 0 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 13px;
+    line-height: 16px;
+    color: var(--ink-body);
+    flex-shrink: 0;
+  }
+
+  .composer-menu-left,
+  .composer-menu-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .composer-menu-glyph {
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
+  }
+
+  .composer-menu-glyph--sage {
+    color: var(--accent-sage);
+  }
+
+  .composer-menu-kbd {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--ink-muted);
+  }
+
+  .composer-menu-x {
+    font-family: var(--font-mono);
+    font-weight: 500;
+    color: var(--accent-moss);
+  }
+
+  .composer-body {
+    flex: 1;
+    padding: 32px 18px 18px 18px;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .composer-draft-label {
+    font-size: 15px;
+    line-height: 20px;
+    font-weight: 500;
+    color: var(--ink-primary);
+    margin-bottom: 8px;
+  }
+
+  .composer-text {
+    font-size: 16px;
+    line-height: 24px;
+    font-weight: 400;
+    color: var(--ink-primary);
+    white-space: pre-line;
+  }
+
+  .composer-footer {
+    padding: 14px 18px 18px 18px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+
+  .composer-plus-btn {
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    border: 1px solid var(--line-hairline);
+    background: var(--state-post-ring);
+    color: var(--ink-body);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .composer-plus-btn svg {
+    width: 14px;
+    height: 14px;
+  }
+
+  .composer-post-action {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 14px;
+    line-height: 18px;
+    color: var(--ink-muted);
+  }
+
+  .composer-post-action svg {
+    width: 14px;
+    height: 14px;
+    color: var(--ink-muted);
+  }
+
+  /* Section Headings */
+  .section-heading {
+    font-size: 46px;
+    line-height: 53px;
+    font-weight: 500;
+    letter-spacing: -1.2px;
+    color: var(--ink-primary);
+    text-align: left;
+  }
+
+  /* Terminal Features Band */
+  .terminal-features {
+    margin-top: 132px;
+    position: relative;
+    z-index: 2;
+  }
+
+  .feature-grid {
+    margin-top: 52px;
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    border-top: 1px solid var(--line-hairline);
+    border-left: 1px solid var(--line-hairline);
+    position: relative;
+  }
+
+  .feature-cell {
+    padding: 34px 30px 36px 30px;
+    min-height: 232px;
+    border-right: 1px solid var(--line-hairline);
+    border-bottom: 1px solid var(--line-hairline);
+    background: rgba(13, 14, 13, 0.72);
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .feature-glyph {
+    width: 18px;
+    height: 18px;
+    color: var(--ink-secondary);
+    flex-shrink: 0;
+  }
+
+  .feature-title {
+    margin-top: 14px;
+    font-size: 19px;
+    line-height: 25px;
+    font-weight: 500;
+    letter-spacing: -0.2px;
+    color: var(--ink-primary);
+  }
+
+  .feature-copy {
+    margin-top: 10px;
+    max-width: 340px;
+    font-size: 15px;
+    line-height: 23px;
+    font-weight: 400;
+    color: var(--ink-secondary);
+  }
+
+  /* Composer Tour */
+  .composer-tour {
+    margin-top: 164px;
+    position: relative;
+    z-index: 2;
+  }
+
+  .composer-tour .section-heading {
+    max-width: 540px;
+  }
+
+  .tour-layout {
+    margin-top: 72px;
+    display: flex;
+    align-items: flex-start;
+    gap: 44px;
+  }
+
+  .tour-callouts {
+    width: 320px;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 36px;
+  }
+
+  .tour-callout-title {
+    font-size: 19px;
+    line-height: 25px;
+    font-weight: 500;
+    letter-spacing: -0.2px;
+    color: var(--ink-primary);
+  }
+
+  .tour-callout-copy {
+    margin-top: 8px;
+    font-size: 15px;
+    line-height: 23px;
+    font-weight: 400;
+    color: var(--ink-secondary);
+  }
+
+  .tour-composer-wrap {
+    flex: 1;
+    min-width: 0;
+    position: relative;
+  }
+
+  .composer-window--tour {
+    max-width: 838px;
+    min-height: 452px;
+    position: relative;
+  }
+
+  .tour-focus-ring {
+    position: absolute;
+    inset: 3px;
+    border-radius: 11px;
+    border: 1px solid var(--accent-focus);
+    box-shadow: 0 0 28px rgba(127, 168, 144, 0.14), inset 0 0 18px rgba(127, 168, 144, 0.08);
+    pointer-events: none;
+    z-index: 3;
+    transition: inset 250ms ease-out, opacity 250ms ease-out;
+  }
+
+  .tour-composer-footer {
+    padding: 14px 18px 18px 18px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    border-top: 1px solid rgba(48, 49, 46, 0.55);
+  }
+
+  .tour-footer-left {
+    display: inline-flex;
+    align-items: center;
+    gap: 14px;
+  }
+
+  .mono-counter {
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    line-height: 18px;
+    color: var(--ink-muted);
+  }
+
+  .tour-footer-hints {
+    display: inline-flex;
+    align-items: center;
+    gap: 14px;
+    flex-wrap: wrap;
+  }
+
+  .tour-hint {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--ink-faint);
+  }
+
+  .tour-hint svg {
+    width: 12px;
+    height: 12px;
+    color: var(--ink-faint);
+  }
+
+  /* Workspace Demo */
+  .workspace-demo {
+    margin-top: 96px;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 24px;
+    position: relative;
+    z-index: 2;
+  }
+
+  .demo-panel {
+    background: var(--bg-panel);
+    border: 1px solid var(--line-hairline);
+    padding: 44px 42px;
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+
+  .demo-tabs {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    width: 140px;
+  }
+
+  .demo-tab {
+    width: 140px;
+    height: 44px;
+    padding: 0 16px;
+    display: flex;
+    align-items: center;
+    font-size: 15px;
+    line-height: 20px;
+    font-weight: 400;
+    color: var(--ink-muted);
+    background: transparent;
+    border: 1px solid transparent;
+    cursor: pointer;
+    text-align: left;
+    transition: color 120ms ease, background-color 120ms ease, border-color 120ms ease;
+  }
+
+  .demo-tab:hover {
+    color: var(--ink-secondary);
+  }
+
+  .demo-tab.is-active {
+    background: var(--state-tab-active);
+    color: var(--accent-ochre);
+    border-color: var(--line-hairline);
+  }
+
+  .demo-cmd-chip {
+    position: absolute;
+    top: 42px;
+    right: 32px;
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    line-height: 18px;
+    color: var(--ink-body);
+    background: var(--bg-chip);
+    border: 1px solid var(--line-hairline);
+    padding: 6px 12px;
+    z-index: 3;
+  }
+
+  .demo-composer-dimmed {
+    margin-top: 36px;
+    width: 100%;
+    min-height: 204px;
+    background: var(--bg-composer);
+    border: 1px solid var(--line-strong);
+    border-radius: 14px;
+    padding: 20px 18px 16px 18px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    opacity: 0.65;
+  }
+
+  .demo-composer-placeholder {
+    font-size: 16px;
+    line-height: 24px;
+    color: var(--ink-muted);
+  }
+
+  .demo-composer-bottom {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .demo-plus-28 {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    border: 1px solid var(--line-hairline);
+    background: var(--state-post-ring);
+    color: var(--ink-body);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .demo-plus-28 svg {
+    width: 14px;
+    height: 14px;
+  }
+
+  /* Right panel: Note card */
+  .demo-note-card {
+    width: 100%;
+    min-height: 300px;
+    border-radius: 34px;
+    padding: 28px;
+    border: 1px solid var(--line-hairline);
+    background:
+      radial-gradient(circle at 92% 8%, rgba(111, 147, 134, 0.14), rgba(21, 23, 21, 0.9) 48%, var(--bg-raised) 100%);
+    display: flex;
+    flex-direction: column;
+    position: relative;
+  }
+
+  .note-icon-box {
+    width: 36px;
+    height: 36px;
+    background: var(--bg-raised);
+    border: 1px solid var(--line-hairline);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--ink-body);
+  }
+
+  .note-icon-box svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  .note-title {
+    margin-top: 14px;
+    font-size: 15px;
+    line-height: 20px;
+    font-weight: 500;
+    color: var(--ink-primary);
+  }
+
+  .note-lines {
+    margin-top: 14px;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .note-lines li {
+    font-size: 14px;
+    line-height: 21px;
+    color: var(--ink-faint);
+    padding: 8px 0;
+    border-top: 1px solid var(--line-hairline);
+  }
+
+  .note-plus-btn {
+    position: absolute;
+    right: 24px;
+    bottom: 24px;
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    border: 1px solid var(--line-hairline);
+    background: var(--bg-raised);
+    color: var(--ink-body);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .note-plus-btn svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  /* Speed Features */
+  .speed-features {
+    margin-top: 172px;
+    position: relative;
+    z-index: 2;
+  }
+
+  .speed-heading-sage {
+    color: var(--accent-sage);
+  }
+
+  .keycap-grid {
+    margin-top: 56px;
+    display: flex;
+    align-items: flex-end;
+    gap: 20px;
+    flex-wrap: wrap;
+  }
+
+  .keycap {
+    width: 128px;
+    height: 128px;
+    background: var(--bg-raised);
+    border: 1px solid var(--line-strong);
+    box-shadow: inset 0 1px 0 rgba(230, 230, 228, 0.08), inset -1px 0 0 rgba(230, 230, 228, 0.05);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: var(--font-mono);
+    font-size: 18px;
+    line-height: 22px;
+    font-weight: 500;
+    color: var(--ink-primary);
+    cursor: pointer;
+    user-select: none;
+    transition: transform 80ms ease, box-shadow 120ms ease, border-color 120ms ease;
+  }
+
+  .keycap:hover {
+    box-shadow: inset 0 1px 0 rgba(230, 230, 228, 0.22), inset -1px 0 0 rgba(230, 230, 228, 0.14);
+    border-color: var(--ink-faint);
+  }
+
+  .keycap:active,
+  .keycap.is-pressed {
+    transform: translateY(2px);
+  }
+
+  .keycap--coral {
+    width: 92px;
+    height: 92px;
+    background: var(--accent-coral);
+    border-color: var(--accent-coral);
+    color: var(--ink-primary);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  }
+
+  .keycap--coral:hover {
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.36);
+    border-color: var(--ink-primary);
+  }
+
+  /* Slash Rows */
+  .slash-list {
+    margin-top: 48px;
+    margin-left: 228px;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+
+  .slash-row {
+    background: var(--bg-raised);
+    border: 1px solid var(--line-hairline);
+    padding: 18px 22px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    transition: border-color 150ms ease;
+  }
+
+  .slash-row:hover {
+    border-color: var(--line-strong);
+  }
+
+  .slash-row-left {
+    display: flex;
+    align-items: baseline;
+    gap: 16px;
+    min-width: 0;
+  }
+
+  .slash-cmd {
+    font-family: var(--font-mono);
+    font-size: 16px;
+    line-height: 22px;
+    font-weight: 400;
+    color: var(--ink-primary);
+    flex-shrink: 0;
+  }
+
+  .slash-desc {
+    font-size: 13.5px;
+    line-height: 20px;
+    font-weight: 400;
+    color: var(--ink-body);
+    transition: color 150ms ease;
+  }
+
+  .slash-row:hover .slash-desc {
+    color: var(--ink-secondary);
+  }
+
+  .slash-glyph {
+    width: 18px;
+    height: 18px;
+    color: var(--ink-muted);
+    flex-shrink: 0;
+  }
+
+  /* Setup Section */
+  .setup-section {
+    margin-top: 156px;
+    margin-bottom: 96px;
+    border-top: 1px solid var(--line-hairline);
+    padding-top: 64px;
+    position: relative;
+    z-index: 2;
+  }
+
+  .setup-steps {
+    margin-top: 52px;
+    display: flex;
+    flex-direction: column;
+    gap: 44px;
+  }
+
+  .setup-step {
+    display: flex;
+    align-items: flex-start;
+    gap: 18px;
+  }
+
+  .step-marker {
+    width: 36px;
+    height: 36px;
+    border: 1px solid var(--line-hairline);
+    background: var(--bg-raised);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-family: var(--font-mono);
+    font-size: 14px;
+    line-height: 18px;
+    color: var(--ink-body);
+    flex-shrink: 0;
+  }
+
+  .step-content {
+    max-width: 460px;
+  }
+
+  .step-title {
+    font-size: 16px;
+    line-height: 22px;
+    font-weight: 500;
+    color: var(--ink-primary);
+  }
+
+  .step-copy {
+    margin-top: 6px;
+    font-size: 15px;
+    line-height: 23px;
+    font-weight: 400;
+    color: var(--ink-body);
+  }
+
+  .compact-key-row {
+    margin-top: 32px;
+    margin-left: 54px;
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    flex-wrap: wrap;
+  }
+
+  .compact-key {
+    height: 34px;
+    background: var(--bg-raised);
+    border: 1px solid var(--line-strong);
+    box-shadow: inset 0 1px 0 rgba(230, 230, 228, 0.08);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-family: var(--font-mono);
+    font-size: 13px;
+    line-height: 16px;
+    font-weight: 500;
+    color: var(--ink-primary);
+    cursor: pointer;
+    user-select: none;
+    transition: transform 80ms ease, box-shadow 120ms ease, border-color 120ms ease;
+  }
+
+  .compact-key:hover {
+    box-shadow: inset 0 1px 0 rgba(230, 230, 228, 0.24);
+    border-color: var(--ink-faint);
+  }
+
+  .compact-key:active {
+    transform: translateY(2px);
+  }
+
+  .compact-key--34 { width: 34px; }
+  .compact-key--52 { width: 52px; }
+  .compact-key--78 { width: 78px; }
+  .compact-key--82 { width: 82px; }
+
+  /* Footer */
+  .site-footer {
+    border-top: 1px solid var(--line-hairline);
+    padding-top: 128px;
+    padding-bottom: 48px;
+    position: relative;
+    z-index: 2;
+  }
+
+  .footer-hero-wrap {
+    position: relative;
+    padding: 48px 0;
+    text-align: center;
+  }
+
+  .footer-dot-grid {
+    position: absolute;
+    inset: -24px -40px;
+    background-image: radial-gradient(circle, var(--ink-faint) 1.2px, transparent 1.2px);
+    background-size: 22px 22px;
+    mask-image: radial-gradient(ellipse 65% 65% at 50% 50%, rgba(0, 0, 0, 0.9) 0%, rgba(0, 0, 0, 0.35) 55%, transparent 100%);
+    -webkit-mask-image: radial-gradient(ellipse 65% 65% at 50% 50%, rgba(0, 0, 0, 0.9) 0%, rgba(0, 0, 0, 0.35) 55%, transparent 100%);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .footer-headline {
+    position: relative;
+    z-index: 1;
+    font-size: 56px;
+    line-height: 63px;
+    font-weight: 500;
+    letter-spacing: -1.5px;
+    color: var(--ink-primary);
+  }
+
+  .footer-sage {
+    color: var(--accent-sage);
+  }
+
+  .footer-links {
+    margin-top: 84px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 32px;
+    list-style: none;
+    flex-wrap: wrap;
+  }
+
+  .footer-links a {
+    display: inline-flex;
+    align-items: center;
+    height: 32px;
+    font-size: 16px;
+    line-height: 20px;
+    color: var(--ink-muted);
+    text-decoration: none;
+    transition: color 120ms ease;
+  }
+
+  .footer-links a:hover,
+  .footer-links a:focus-visible {
+    color: var(--ink-primary);
+    outline: none;
+  }
+
+  .footer-bottom {
+    margin-top: 88px;
+    padding: 22px 0;
+    border-top: 1px solid var(--line-hairline);
+    border-bottom: 1px solid var(--line-hairline);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+
+  .footer-copyright {
+    font-size: 14px;
+    line-height: 21px;
+    color: var(--ink-muted);
+  }
+
+  /* Motion classes (only applied when JS adds .motion-ready) */
+  .motion-ready .anim-fade-load {
+    opacity: 0;
+    transition: opacity 250ms ease-out;
+  }
+  .motion-ready .anim-fade-load.is-visible {
+    opacity: 1;
+  }
+
+  .motion-ready .anim-line-reveal {
+    transform: translateY(105%);
+    opacity: 0;
+    transition: transform 450ms cubic-bezier(0.16, 1, 0.3, 1), opacity 350ms ease-out;
+  }
+  .motion-ready .anim-line-reveal.is-visible {
+    transform: translateY(0);
+    opacity: 1;
+  }
+
+  .motion-ready .anim-lead-load {
+    opacity: 0;
+    transition: opacity 300ms ease-out;
+  }
+  .motion-ready .anim-lead-load.is-visible {
+    opacity: 1;
+  }
+
+  .motion-ready .anim-composer-rise {
+    opacity: 0;
+    transform: translateY(12px);
+    transition: opacity 180ms ease-out, transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .motion-ready .anim-composer-rise.is-visible {
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  .motion-ready .anim-cell-fade {
+    opacity: 0;
+    transition: opacity 260ms ease-out;
+  }
+  .motion-ready .anim-cell-fade.is-visible {
+    opacity: 1;
+  }
+
+  .motion-ready .tour-focus-ring.is-pre-focus {
+    inset: -6px;
+    opacity: 0;
+  }
+
+  .motion-ready .anim-callout-fade {
+    opacity: 0;
+    transition: opacity 200ms ease-out;
+  }
+  .motion-ready .anim-callout-fade.is-visible {
+    opacity: 1;
+  }
+
+  .motion-ready .anim-chip-pop {
+    opacity: 0;
+    transform: scale(0.96);
+    transition: opacity 150ms ease-out, transform 150ms ease-out;
+  }
+  .motion-ready .anim-chip-pop.is-visible {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  .motion-ready .anim-slash-slide {
+    opacity: 0;
+    transform: translateX(-12px);
+    transition: opacity 300ms ease-out, transform 300ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .motion-ready .anim-slash-slide.is-visible {
+    opacity: 1;
+    transform: translateX(0);
+  }
+
+  /* Responsive */
+  @media (max-width: 900px) {
+    .page-column {
+      width: 88%;
+    }
+    .nav-links {
+      gap: 18px;
+    }
+    .hero-headline {
+      font-size: 44px;
+      line-height: 50px;
+      letter-spacing: -1.3px;
+    }
+    .section-heading {
+      font-size: 34px;
+      line-height: 40px;
+      letter-spacing: -0.9px;
+    }
+    .footer-headline {
+      font-size: 36px;
+      line-height: 42px;
+      letter-spacing: -1px;
+    }
+    .hero-composer-stage {
+      padding: 18px;
+    }
+    .composer-window {
+      width: 100%;
+      min-height: 240px;
+    }
+    .composer-window--tour {
+      min-height: 340px;
+    }
+    .tour-layout {
+      flex-direction: column;
+      gap: 40px;
+    }
+    .tour-callouts {
+      width: 100%;
+    }
+    .tour-composer-wrap {
+      width: 100%;
+    }
+    .workspace-demo {
+      grid-template-columns: 1fr;
+      gap: 24px;
+    }
+    .keycap-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 16px;
+    }
+    .keycap {
+      width: 100%;
+      height: 112px;
+    }
+    .keycap--coral {
+      grid-column: 4;
+      width: 92px;
+      height: 92px;
+      justify-self: end;
+    }
+    .slash-list {
+      margin-left: 0;
+    }
+    .compact-key-row {
+      margin-left: 0;
+    }
+    .footer-links a {
+      font-size: 13px;
+    }
+    .footer-bottom {
+      flex-direction: column;
+      align-items: flex-start;
+    }
+  }
+
+  @media (max-width: 600px) {
+    .page-column {
+      width: 92%;
+    }
+    .hero-headline {
+      font-size: 36px;
+      line-height: 42px;
+    }
+    .feature-grid {
+      grid-template-columns: 1fr;
+    }
+    .keycap-grid {
+      grid-template-columns: repeat(2, 84px);
+    }
+    .keycap,
+    .keycap--coral {
+      width: 84px;
+      height: 84px;
+      grid-column: auto;
+      justify-self: start;
+    }
+    .slash-row-left {
+      flex-direction: column;
+      gap: 6px;
+    }
+    .demo-panel {
+      padding: 28px 24px;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .motion-ready .anim-fade-load,
+    .motion-ready .anim-line-reveal,
+    .motion-ready .anim-lead-load,
+    .motion-ready .anim-composer-rise,
+    .motion-ready .anim-cell-fade,
+    .motion-ready .anim-callout-fade,
+    .motion-ready .anim-chip-pop,
+    .motion-ready .anim-slash-slide {
+      opacity: 1 !important;
+      transform: none !important;
+      transition: none !important;
+    }
+    .motion-ready .tour-focus-ring.is-pre-focus {
+      inset: 3px !important;
+      opacity: 1 !important;
+      transition: none !important;
+    }
+  }
+</style>
+</head>
+<body>
+  <div class="swiss-grid-bg" aria-hidden="true"></div>
+
+  <div class="page-column">
+    <!-- Navigation -->
+    <header class="site-nav anim-fade-load">
+      <a href="#" class="brand" aria-label="quickpost home">
+        <svg class="brand-emblem" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="3" width="18" height="18"></rect>
+          <line x1="7" y1="8.5" x2="17" y2="8.5"></line>
+          <line x1="7" y1="12" x2="14.5" y2="12"></line>
+          <line x1="7" y1="15.5" x2="11.5" y2="15.5"></line>
+        </svg>
+        <span>quickpost</span>
+      </a>
+      <nav aria-label="Primary">
+        <ul class="nav-links">
+          <li><a href="#features">Features</a></li>
+          <li><a href="#workspace">Workspace</a></li>
+          <li><a href="#setup">Setup</a></li>
+          <li><a href="#docs">Docs</a></li>
+        </ul>
+      </nav>
+    </header>
+
+    <main>
+      <!-- Hero -->
+      <section class="hero gradient-band">
+        <div class="gradient-wash gradient-wash--hero" aria-hidden="true"></div>
+
+        <div class="platform-strip anim-fade-load" aria-label="Supported Linux distributions">
+          <span class="platform-item">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="7"></circle>
+              <circle cx="12" cy="4" r="1.5"></circle>
+              <circle cx="5.2" cy="16" r="1.5"></circle>
+              <circle cx="18.8" cy="16" r="1.5"></circle>
+            </svg>
+            Ubuntu
+          </span>
+          <span class="platform-item">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 3L4 20l4.5-2.5L12 19l3.5-1.5L20 20L12 3z"></path>
+            </svg>
+            Arch Linux
+          </span>
+          <span class="platform-item">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M6 12c0-4 3-7 7-7 3.5 0 6 2.5 6 6 0 4.5-4.5 8-9.5 8-2.5 0-3.5-1.5-3.5-3.5"></path>
+              <circle cx="12.5" cy="10.5" r="1.5"></circle>
+            </svg>
+            Gentoo
+          </span>
+          <span class="platform-item">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="8"></circle>
+              <path d="M12 16V9a2.5 2.5 0 0 1 5 0"></path>
+              <line x1="9" y1="12" x2="15" y2="12"></line>
+            </svg>
+            Fedora
+          </span>
+          <span class="platform-item">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M14 12a2 2 0 1 1-2-2 4 4 0 0 1 4 4 6 6 0 1 1-6-6 8 8 0 0 1 8 8"></path>
+            </svg>
+            Debian
+          </span>
+        </div>
+
+        <h1 class="hero-headline">
+          <span class="headline-line-mask"><span class="headline-line anim-line-reveal" data-delay="0">One keystroke.</span></span>
+          <span class="headline-line-mask"><span class="headline-line anim-line-reveal" data-delay="100">Post what matters.</span></span>
+        </h1>
+
+        <p class="hero-lead anim-lead-load">
+          A tiny, keyboard-first composer for Hyprland. Open it, type or paste, then post now or schedule it — without leaving your flow.
+        </p>
+
+        <div class="install-bar anim-lead-load" id="installBar" role="button" tabindex="0" aria-label="Copy install command nix run quickpost">
+          <code class="install-cmd">nix run quickpost</code>
+          <button type="button" class="copy-chip" id="copyChip">Copy</button>
+        </div>
+
+        <!-- Hero Composer Preview with Live Bayer-Matrix Dithered Stripe Gradient Backdrop -->
+        <div class="hero-composer-stage anim-composer-rise">
+          <div class="dither-canvas-wrap" role="img" aria-label="Animated ordered dithered gradient backdrop behind the quickpost composer">
+            <canvas class="dither-canvas" id="heroDitherCanvas"></canvas>
+          </div>
+
+          <div class="composer-window" aria-label="Quickpost composer preview">
+            <div class="composer-menu">
+              <div class="composer-menu-left">
+                <svg class="composer-menu-glyph composer-menu-glyph--sage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 3L10 14"></path>
+                  <path d="M21 3l-7 18-4-7-7-4 18-7z"></path>
+                </svg>
+                <span>Composer</span>
+                <svg class="composer-menu-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="16" y1="4" x2="8" y2="20"></line>
+                </svg>
+                <span class="composer-menu-kbd">⌘K</span>
+              </div>
+              <div class="composer-menu-right">
+                <span class="composer-menu-kbd">14:52</span>
+                <span class="composer-menu-x">X</span>
+              </div>
+            </div>
+
+            <div class="composer-body">
+              <div class="composer-draft-label">Draft</div>
+              <div class="composer-text">Shipped a new feature today.
+After months of work, the team finally
+finished the project.</div>
+            </div>
+
+            <div class="composer-footer">
+              <div class="composer-plus-btn" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                  <line x1="12" y1="6" x2="12" y2="18"></line>
+                  <line x1="6" y1="12" x2="18" y2="12"></line>
+                </svg>
+              </div>
+              <div class="composer-post-action">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 3L10 14"></path>
+                  <path d="M21 3l-7 18-4-7-7-4 18-7z"></path>
+                </svg>
+                <span>Post</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Terminal Features -->
+      <section class="terminal-features" id="features">
+        <h2 class="section-heading">Built for the terminal</h2>
+        <div class="feature-grid" id="featureGrid">
+          <article class="feature-cell anim-cell-fade">
+            <svg class="feature-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="4" y="4" width="16" height="16" rx="2"></rect>
+              <line x1="9" y1="12" x2="15" y2="12"></line>
+              <line x1="12" y1="9" x2="12" y2="15"></line>
+            </svg>
+            <h3 class="feature-title">One keystroke</h3>
+            <p class="feature-copy">Super+Shift+T toggles the composer anywhere. No menus, no mouse, no context switching.</p>
+          </article>
+
+          <article class="feature-cell anim-cell-fade">
+            <svg class="feature-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="13" r="8"></circle>
+              <line x1="12" y1="9" x2="12" y2="13"></line>
+              <line x1="12" y1="13" x2="15" y2="15"></line>
+              <line x1="9" y1="2" x2="15" y2="2"></line>
+            </svg>
+            <h3 class="feature-title">Instant popup</h3>
+            <p class="feature-copy">GPUI renders the window in under 16 ms. It appears before your eye can track it.</p>
+          </article>
+
+          <article class="feature-cell anim-cell-fade">
+            <svg class="feature-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="16" rx="2"></rect>
+              <line x1="12" y1="9" x2="12" y2="15"></line>
+              <line x1="9" y1="12" x2="15" y2="12"></line>
+            </svg>
+            <h3 class="feature-title">Attach anything</h3>
+            <p class="feature-copy">Paste a screenshot, drop an image path, or attach a file. The composer renders it, not its filename.</p>
+          </article>
+
+          <article class="feature-cell anim-cell-fade">
+            <svg class="feature-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6l7-3z"></path>
+              <polyline points="9 12 11 14 15 10"></polyline>
+            </svg>
+            <h3 class="feature-title">Safe by default</h3>
+            <p class="feature-copy">Drafts autosave locally. Nothing posts until you confirm. Reset never touches your originals.</p>
+          </article>
+        </div>
+      </section>
+
+      <!-- Composer Tour -->
+      <section class="composer-tour gradient-band">
+        <div class="gradient-wash gradient-wash--tour" aria-hidden="true"></div>
+        <h2 class="section-heading">A composer that gets out of your way</h2>
+
+        <div class="tour-layout">
+          <div class="tour-callouts">
+            <div class="tour-callout anim-callout-fade">
+              <h3 class="tour-callout-title">Type, paste, attach</h3>
+              <p class="tour-callout-copy">Start typing immediately. Paste an image from the clipboard or type a file path. The composer renders it inline, never a filename.</p>
+            </div>
+            <div class="tour-callout anim-callout-fade">
+              <h3 class="tour-callout-title">Post now or schedule</h3>
+              <p class="tour-callout-copy">Press Ctrl+Enter to publish instantly, or set a time and walk away. A scheduled post does not need Quickpost to stay open.</p>
+            </div>
+            <div class="tour-callout anim-callout-fade">
+              <h3 class="tour-callout-title">Switch platforms without losing context</h3>
+              <p class="tour-callout-copy">Ctrl+Tab cycles destinations while your text and images stay exactly where they are. Counts and limits recalculate for the new target.</p>
+            </div>
+          </div>
+
+          <div class="tour-composer-wrap">
+            <div class="composer-window composer-window--tour" id="tourComposer" aria-label="Focused quickpost composer tour">
+              <div class="tour-focus-ring is-pre-focus" id="tourFocusRing" aria-hidden="true"></div>
+
+              <div class="composer-menu">
+                <div class="composer-menu-left">
+                  <svg class="composer-menu-glyph composer-menu-glyph--sage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M21 3L10 14"></path>
+                    <path d="M21 3l-7 18-4-7-7-4 18-7z"></path>
+                  </svg>
+                  <span>Composer</span>
+                  <svg class="composer-menu-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <line x1="16" y1="4" x2="8" y2="20"></line>
+                  </svg>
+                  <span class="composer-menu-kbd">⌘K</span>
+                </div>
+                <div class="composer-menu-right">
+                  <span class="composer-menu-kbd">14:52</span>
+                  <span class="composer-menu-x">X</span>
+                </div>
+              </div>
+
+              <div class="composer-body">
+                <div class="composer-draft-label">Draft</div>
+              </div>
+
+              <div class="tour-composer-footer">
+                <div class="tour-footer-left">
+                  <div class="composer-plus-btn" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                      <line x1="12" y1="6" x2="12" y2="18"></line>
+                      <line x1="6" y1="12" x2="18" y2="12"></line>
+                    </svg>
+                  </div>
+                  <span class="mono-counter">25 / 180</span>
+                  <div class="composer-post-action">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M21 3L10 14"></path>
+                      <path d="M21 3l-7 18-4-7-7-4 18-7z"></path>
+                    </svg>
+                    <span>Post</span>
+                  </div>
+                </div>
+
+                <div class="tour-footer-hints">
+                  <span class="tour-hint">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"></rect></svg>
+                    Esc
+                  </span>
+                  <span class="tour-hint">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"></rect></svg>
+                    ⌘⌃V
+                  </span>
+                  <span class="tour-hint">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"></rect></svg>
+                    ⌥⇧⌘L
+                  </span>
+                  <span class="tour-hint">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"></rect></svg>
+                    F1
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Workspace Demo -->
+      <section class="workspace-demo" id="workspace" aria-label="Workspace destination switching demo">
+        <div class="demo-panel">
+          <div class="demo-tabs" role="tablist" aria-label="Composer destinations">
+            <button type="button" class="demo-tab is-active" role="tab" aria-selected="true" data-limit="180">Composer</button>
+            <button type="button" class="demo-tab" role="tab" aria-selected="false" data-limit="500">Threads</button>
+            <button type="button" class="demo-tab" role="tab" aria-selected="false" data-limit="500">Mastodon</button>
+          </div>
+
+          <div class="demo-cmd-chip anim-chip-pop" id="demoCmdChip">Command + K</div>
+
+          <div class="demo-composer-dimmed">
+            <div class="demo-composer-placeholder">Share progress…</div>
+            <div class="demo-composer-bottom">
+              <div class="demo-plus-28" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                  <line x1="12" y1="6" x2="12" y2="18"></line>
+                  <line x1="6" y1="12" x2="18" y2="12"></line>
+                </svg>
+              </div>
+              <span class="mono-counter" id="demoCounter">0 / 180</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="demo-panel">
+          <div class="demo-note-card">
+            <div class="note-icon-box" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="8" y1="6" x2="20" y2="6"></line>
+                <line x1="8" y1="12" x2="20" y2="12"></line>
+                <line x1="8" y1="18" x2="20" y2="18"></line>
+                <circle cx="4" cy="6" r="1"></circle>
+                <circle cx="4" cy="12" r="1"></circle>
+                <circle cx="4" cy="18" r="1"></circle>
+              </svg>
+            </div>
+            <div class="note-title">Release notes</div>
+            <ul class="note-lines">
+              <li>• Bullet point</li>
+              <li>• Bullet point</li>
+              <li>• Bullet point</li>
+              <li>• Bullet point</li>
+              <li>• Bullet point</li>
+            </ul>
+            <div class="note-plus-btn" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="12" y1="6" x2="12" y2="18"></line>
+                <line x1="6" y1="12" x2="18" y2="12"></line>
+              </svg>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Speed Features -->
+      <section class="speed-features gradient-band" id="speedSection">
+        <div class="gradient-wash gradient-wash--speed" aria-hidden="true"></div>
+        <h2 class="section-heading">
+          Built for speed.<br>
+          <span class="speed-heading-sage">Zero config.</span> Zero friction. <span class="speed-heading-sage">Just type.</span>
+        </h2>
+
+        <div class="keycap-grid" id="keycapGrid" aria-label="Modifier key shortcuts">
+          <div class="keycap" tabindex="0" role="button" aria-label="Option key">⌥</div>
+          <div class="keycap" tabindex="0" role="button" aria-label="Shift key">⇧</div>
+          <div class="keycap" tabindex="0" role="button" aria-label="Command key">⌘</div>
+          <div class="keycap" tabindex="0" role="button" aria-label="Control key">⌃</div>
+          <div class="keycap keycap--coral" tabindex="0" role="button" aria-label="P key">P</div>
+        </div>
+
+        <div class="slash-list" id="slashList">
+          <div class="slash-row anim-slash-slide">
+            <div class="slash-row-left">
+              <span class="slash-cmd">/schedule</span>
+              <span class="slash-desc">Set a time and walk away. A scheduled post does not need Quickpost to stay open.</span>
+            </div>
+            <svg class="slash-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 3L10 14"></path>
+              <path d="M21 3l-7 18-4-7-7-4 18-7z"></path>
+            </svg>
+          </div>
+
+          <div class="slash-row anim-slash-slide">
+            <div class="slash-row-left">
+              <span class="slash-cmd">/attach</span>
+              <span class="slash-desc">Paste a screenshot, drop an image path, or attach a file. The composer renders it, not its filename.</span>
+            </div>
+            <svg class="slash-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21.4 11.1l-9.2 9.2a5.5 5.5 0 0 1-7.8-7.8l9.2-9.2a3.5 3.5 0 0 1 5 5l-9.2 9.2a1.5 1.5 0 0 1-2.1-2.1l8.5-8.5"></path>
+            </svg>
+          </div>
+
+          <div class="slash-row anim-slash-slide">
+            <div class="slash-row-left">
+              <span class="slash-cmd">/reset</span>
+              <span class="slash-desc">Clear the draft with one command. Reset never touches your original files.</span>
+            </div>
+            <svg class="slash-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+            </svg>
+          </div>
+        </div>
+      </section>
+
+      <!-- Setup -->
+      <section class="setup-section" id="setup">
+        <h2 class="section-heading">Set up in under a minute</h2>
+
+        <div class="setup-steps">
+          <div class="setup-step">
+            <span class="step-marker">1</span>
+            <div class="step-content">
+              <h3 class="step-title">Install</h3>
+              <p class="step-copy">One command pulls the whole workspace — no dependencies to chase, no build steps.</p>
+            </div>
+          </div>
+
+          <div class="setup-step">
+            <span class="step-marker">2</span>
+            <div class="step-content">
+              <h3 class="step-title">Connect your account</h3>
+              <p class="step-copy">Quickpost links to your X account. Provide your API key and account ID to the environment.</p>
+            </div>
+          </div>
+
+          <div class="setup-step">
+            <span class="step-marker">3</span>
+            <div class="step-content">
+              <h3 class="step-title">Add the keybinding</h3>
+              <p class="step-copy">Drop the Hyprland binding into your config and reload. Super+Shift+T opens the composer from anywhere.</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="compact-key-row" aria-label="Hyprland keybinding keys">
+          <div class="compact-key compact-key--34" tabindex="0" role="button">⌘</div>
+          <div class="compact-key compact-key--52" tabindex="0" role="button">S</div>
+          <div class="compact-key compact-key--52" tabindex="0" role="button">T</div>
+          <div class="compact-key compact-key--78" tabindex="0" role="button">Shift</div>
+          <div class="compact-key compact-key--82" tabindex="0" role="button">Super</div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Footer -->
+    <footer class="site-footer" id="docs">
+      <div class="footer-hero-wrap">
+        <div class="footer-dot-grid" aria-hidden="true"></div>
+        <h2 class="footer-headline">
+          Stop copying. Start posting.<br>
+          <span class="footer-sage">fast</span>, <span class="footer-sage">tiny</span>, <span class="footer-sage">local-first</span>.
+        </h2>
+      </div>
+
+      <ul class="footer-links">
+        <li><a href="#docs">Docs</a></li>
+        <li><a href="https://github.com/enesbala5/quickpost" target="_blank" rel="noopener noreferrer">GitHub</a></li>
+        <li><a href="#docs">License</a></li>
+        <li><a href="#docs">Changelog</a></li>
+      </ul>
+
+      <div class="footer-bottom">
+        <a href="#" class="brand" aria-label="quickpost home">
+          <svg class="brand-emblem" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="3" width="18" height="18"></rect>
+            <line x1="7" y1="8.5" x2="17" y2="8.5"></line>
+            <line x1="7" y1="12" x2="14.5" y2="12"></line>
+            <line x1="7" y1="15.5" x2="11.5" y2="15.5"></line>
+          </svg>
+          <span>quickpost</span>
+        </a>
+        <p class="footer-copyright">© 2025 quickpost. Built for people who think in terminals.</p>
+      </div>
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+      // 1. Entrance & Scroll Reveals (runs first and independently)
+      if (!reducedMotion) {
+        document.documentElement.classList.add('motion-ready');
+
+        // On load choreography
+        requestAnimationFrame(() => {
+          document.querySelectorAll('.anim-fade-load').forEach((el) => el.classList.add('is-visible'));
+
+          document.querySelectorAll('.anim-line-reveal').forEach((el) => {
+            const delay = parseInt(el.getAttribute('data-delay') || '0', 10);
+            setTimeout(() => el.classList.add('is-visible'), 120 + delay);
+          });
+
+          setTimeout(() => {
+            document.querySelectorAll('.anim-lead-load').forEach((el) => el.classList.add('is-visible'));
+          }, 370);
+
+          setTimeout(() => {
+            document.querySelectorAll('.anim-composer-rise').forEach((el) => el.classList.add('is-visible'));
+          }, 600);
+        });
+
+        // Scroll reveals via IntersectionObserver
+        if ('IntersectionObserver' in window) {
+          // Terminal features cells
+          const featureGrid = document.getElementById('featureGrid');
+          if (featureGrid) {
+            const gridObs = new IntersectionObserver((entries, obs) => {
+              entries.forEach((entry) => {
+                if (entry.isIntersecting) {
+                  const cells = featureGrid.querySelectorAll('.anim-cell-fade');
+                  cells.forEach((cell, i) => {
+                    setTimeout(() => cell.classList.add('is-visible'), 120 + i * 60);
+                  });
+                  obs.disconnect();
+                }
+              });
+            }, { threshold: 0.2 });
+            gridObs.observe(featureGrid);
+          }
+
+          // Tour focus ring
+          const tourComposer = document.getElementById('tourComposer');
+          const tourRing = document.getElementById('tourFocusRing');
+          if (tourComposer && tourRing) {
+            const ringObs = new IntersectionObserver((entries, obs) => {
+              entries.forEach((entry) => {
+                if (entry.isIntersecting) {
+                  tourRing.classList.remove('is-pre-focus');
+                  obs.disconnect();
+                }
+              });
+            }, { threshold: 0.35 });
+            ringObs.observe(tourComposer);
+          }
+
+          // Tour callouts
+          const callouts = document.querySelectorAll('.anim-callout-fade');
+          const calloutObs = new IntersectionObserver((entries, obs) => {
+            entries.forEach((entry) => {
+              if (entry.isIntersecting) {
+                entry.target.classList.add('is-visible');
+                obs.unobserve(entry.target);
+              }
+            });
+          }, { rootMargin: '-20% 0px -20% 0px', threshold: 0.1 });
+          callouts.forEach((el) => calloutObs.observe(el));
+
+          // Workspace Command + K chip
+          const demoChip = document.getElementById('demoCmdChip');
+          if (demoChip) {
+            const chipObs = new IntersectionObserver((entries, obs) => {
+              entries.forEach((entry) => {
+                if (entry.isIntersecting) {
+                  setTimeout(() => demoChip.classList.add('is-visible'), 300);
+                  obs.disconnect();
+                }
+              });
+            }, { threshold: 0.25 });
+            chipObs.observe(demoChip);
+          }
+
+          // Speed features signature: keycaps press down in sequence, coral P last, then slash rows slide in
+          const speedSection = document.getElementById('speedSection');
+          if (speedSection) {
+            const speedObs = new IntersectionObserver((entries, obs) => {
+              entries.forEach((entry) => {
+                if (entry.isIntersecting) {
+                  const caps = speedSection.querySelectorAll('.keycap');
+                  caps.forEach((cap, idx) => {
+                    setTimeout(() => {
+                      cap.classList.add('is-pressed');
+                      setTimeout(() => cap.classList.remove('is-pressed'), 120);
+                    }, idx * 60);
+                  });
+
+                  const slashRows = speedSection.querySelectorAll('.anim-slash-slide');
+                  slashRows.forEach((row, idx) => {
+                    setTimeout(() => row.classList.add('is-visible'), 340 + idx * 80);
+                  });
+                  obs.disconnect();
+                }
+              });
+            }, { threshold: 0.25 });
+            speedObs.observe(speedSection);
+          }
+        } else {
+          document.documentElement.classList.remove('motion-ready');
+        }
+      }
+
+      // 2. Interactive controls (Install bar copy, Workspace tabs)
+      const installBar = document.getElementById('installBar');
+      const copyChip = document.getElementById('copyChip');
+      if (installBar && copyChip) {
+        const doCopy = () => {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText('nix run quickpost').catch(() => {});
+          }
+          copyChip.classList.add('is-copied');
+          copyChip.textContent = 'Copied';
+          setTimeout(() => {
+            copyChip.classList.remove('is-copied');
+            copyChip.textContent = 'Copy';
+          }, 1200);
+        };
+        installBar.addEventListener('click', doCopy);
+        installBar.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            doCopy();
+          }
+        });
+      }
+
+      const demoTabs = document.querySelectorAll('.demo-tab');
+      const demoCounter = document.getElementById('demoCounter');
+      demoTabs.forEach((tab) => {
+        tab.addEventListener('click', () => {
+          demoTabs.forEach((t) => {
+            t.classList.remove('is-active');
+            t.setAttribute('aria-selected', 'false');
+          });
+          tab.classList.add('is-active');
+          tab.setAttribute('aria-selected', 'true');
+          if (demoCounter) {
+            const limit = tab.getAttribute('data-limit') || '180';
+            demoCounter.textContent = '0 / ' + limit;
+          }
+        });
+      });
+
+      // 3. Live Animated Bayer 4x4 Ordered-Dither Stripe-Style Gradient Canvas (Hero Composer Backdrop)
+      try {
+        const canvas = document.getElementById('heroDitherCanvas');
+        if (canvas && canvas.getContext) {
+          const ctx = canvas.getContext('2d', { willReadFrequently: false });
+          const bayer4 = [
+            [0, 8, 2, 10],
+            [12, 4, 14, 6],
+            [3, 11, 1, 9],
+            [15, 7, 13, 5]
+          ];
+
+          // Palette colors in RGB
+          const bg = [13, 14, 13];        // #0d0e0d
+          const sage = [111, 147, 134];   // #6f9386
+          const coral = [212, 138, 106];  // #d48a6a
+          const ochre = [155, 143, 124];  // #9b8f7c
+
+          let w = 0;
+          let h = 0;
+          let imgData = null;
+          let isVisible = true;
+          let animId = null;
+          let t = 0;
+
+          const resize = () => {
+            const rect = canvas.parentElement.getBoundingClientRect();
+            // Low-res grid for crisp visible Bayer dither pixels
+            const scale = window.innerWidth < 600 ? 4 : 3;
+            w = Math.max(40, Math.floor(rect.width / scale));
+            h = Math.max(24, Math.floor(rect.height / scale));
+            canvas.width = w;
+            canvas.height = h;
+            imgData = ctx.createImageData(w, h);
+            renderFrame(t);
+          };
+
+          const renderFrame = (time) => {
+            if (!imgData) return;
+            const data = imgData.data;
+            const invW = 1 / w;
+            const invH = 1 / h;
+
+            for (let y = 0; y < h; y++) {
+              const ny = y * invH;
+              const by = y & 3;
+              for (let x = 0; x < w; x++) {
+                const nx = x * invW;
+                const bx = x & 3;
+
+                // Flowing Stripe-like multi-wave gradient field
+                const wave1 = Math.sin(nx * 3.4 + time * 0.55 + Math.cos(ny * 2.6 - time * 0.35));
+                const wave2 = Math.cos(nx * 2.2 - ny * 3.1 + time * 0.4);
+                const field = (wave1 * 0.55 + wave2 * 0.45) * 0.5 + 0.5;
+
+                // Edge radial falloff so dither sits cleanly around the composer frame
+                const dx = nx - 0.5;
+                const dy = ny - 0.5;
+                const dist = Math.sqrt(dx * dx + dy * dy);
+                const intensity = Math.max(0, Math.min(1, field * (0.85 - dist * 0.65)));
+
+                const threshold = (bayer4[by][bx] + 0.5) / 16;
+                const idx = (y * w + x) * 4;
+
+                if (intensity > threshold * 0.85) {
+                  // Blend between sage, ochre and coral across the field
+                  const mixC = Math.max(0, Math.min(1, nx * 0.85 + Math.sin(time * 0.3 + ny * 2) * 0.15));
+                  let r, g, b;
+                  if (mixC < 0.5) {
+                    const k = mixC * 2;
+                    r = sage[0] + (ochre[0] - sage[0]) * k;
+                    g = sage[1] + (ochre[1] - sage[1]) * k;
+                    b = sage[2] + (ochre[2] - sage[2]) * k;
+                  } else {
+                    const k = (mixC - 0.5) * 2;
+                    r = ochre[0] + (coral[0] - ochre[0]) * k;
+                    g = ochre[1] + (coral[1] - ochre[1]) * k;
+                    b = ochre[2] + (coral[2] - ochre[2]) * k;
+                  }
+                  data[idx] = r * 0.52 + bg[0] * 0.48;
+                  data[idx + 1] = g * 0.52 + bg[1] * 0.48;
+                  data[idx + 2] = b * 0.52 + bg[2] * 0.48;
+                  data[idx + 3] = 255;
+                } else {
+                  data[idx] = bg[0];
+                  data[idx + 1] = bg[1];
+                  data[idx + 2] = bg[2];
+                  data[idx + 3] = 255;
+                }
+              }
+            }
+            ctx.putImageData(imgData, 0, 0);
+          };
+
+          const loop = () => {
+            if (!isVisible || document.hidden || reducedMotion) {
+              animId = null;
+              return;
+            }
+            t += 0.025;
+            renderFrame(t);
+            animId = requestAnimationFrame(loop);
+          };
+
+          const startLoop = () => {
+            if (!animId && !reducedMotion && isVisible && !document.hidden) {
+              animId = requestAnimationFrame(loop);
+            }
+          };
+
+          if ('ResizeObserver' in window) {
+            new ResizeObserver(resize).observe(canvas.parentElement);
+          } else {
+            window.addEventListener('resize', resize);
+          }
+
+          if ('IntersectionObserver' in window) {
+            new IntersectionObserver((entries) => {
+              isVisible = entries[0].isIntersecting;
+              if (isVisible) startLoop();
+            }, { threshold: 0.05 }).observe(canvas);
+          }
+
+          document.addEventListener('visibilitychange', () => {
+            if (!document.hidden && isVisible) startLoop();
+          });
+
+          resize();
+          if (!reducedMotion) startLoop();
+        }
+      } catch (err) {
+        // Fallback: CSS gradient wash remains visible
+      }
+    })();
+  </script>
+</body>
+</html>
