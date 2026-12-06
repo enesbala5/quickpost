@@ -37,6 +37,9 @@ impl App {
         let registry = store.with_state(|_| Registry::open(&store.config), false)?;
         Ok(Self { store, registry })
     }
+    pub fn config_dir(&self) -> &Path {
+        &self.store.config
+    }
     pub fn snapshot(&self) -> Result<Draft> {
         self.store.with_state(|s| Ok(s.draft.clone()), false)
     }

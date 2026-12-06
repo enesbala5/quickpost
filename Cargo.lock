@@ -4533,6 +4533,8 @@ dependencies = [
  "gpui-component-assets",
  "libc",
  "quickpost-core",
+ "serde_json",
+ "tempfile",
  "wl-clipboard-rs",
 ]
 

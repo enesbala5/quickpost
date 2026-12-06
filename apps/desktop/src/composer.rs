@@ -3,6 +3,7 @@ mod editor;
 mod palette;
 mod persistence;
 mod scheduling;
+pub mod shortcuts;
 mod slash;
 
 use std::{
@@ -116,6 +117,8 @@ pub struct Composer {
     pub screen: Screen,
     preferred_mode: String,
     pub keys: bool,
+    pub bindings: shortcuts::Bindings,
+    pub shortcut_edit: Option<shortcuts::ShortcutEdit>,
     pub modules: Vec<Manifest>,
     pub module_error: Option<String>,
     pub message: Option<Notice>,
@@ -130,6 +133,7 @@ pub struct Composer {
     pub status_items: Vec<FooterItem>,
     pub status_error: Option<String>,
     pub controls: HashMap<String, FocusHandle>,
+    pub shortcut_scroll: ScrollHandle,
     pub target_scroll: ScrollHandle,
     pub account_platform: Option<String>,
     platform_accounts: HashMap<String, String>,
@@ -212,6 +216,15 @@ impl Composer {
             Ok(modules) => (modules, None),
             Err(error) => (Vec::new(), Some(format!("Loading modules: {error:#}"))),
         };
+        let (bindings, shortcut_error) = match shortcuts::Bindings::load(host.config_dir()) {
+            Ok(map) => (map, None),
+            Err(e) => (
+                Default::default(),
+                Some(Notice::Info(format!(
+                    "Could not load shortcuts: {e}. Using defaults."
+                ))),
+            ),
+        };
         Self {
             host,
             draft,
@@ -226,7 +239,9 @@ impl Composer {
             keys: false,
             modules,
             module_error,
-            message: None,
+            bindings,
+            shortcut_edit: None,
+            message: shortcut_error,
             busy: None,
             conflict: false,
             preview: None,
@@ -238,6 +253,7 @@ impl Composer {
             status_items: Vec::new(),
             status_error: None,
             controls: HashMap::new(),
+            shortcut_scroll: ScrollHandle::new(),
             target_scroll: ScrollHandle::new(),
             account_platform: None,
             platform_accounts: HashMap::new(),

@@ -1,6 +1,7 @@
 //! Composer frame, reusable controls, and feedback.
 mod channels;
 mod compose;
+mod shortcuts;
 
 use std::time::Duration;
 
@@ -66,7 +67,7 @@ impl Render for Composer {
                 ));
         }
 
-        if let Some(path) = self.image_preview.clone() {
+        if self.image_preview.is_some() || (self.keys && self.screen == Screen::Compose) {
             self.window_fit.request(
                 size(
                     (display.width * 0.85).floor().min(px(1280.)).max(width),
@@ -75,37 +76,46 @@ impl Render for Composer {
                 window,
                 cx,
             );
-            return frame
-                .id("image-preview")
-                .track_focus(&self.pane_focus)
-                .flex()
-                .flex_col()
-                .p_2()
-                .gap_2()
-                .child(
-                    row().justify_end().child(
-                        self.control(
-                            "image-close",
-                            row()
-                                .gap_1()
-                                .child(div().text_base().child("×"))
-                                .child(keycap("Esc")),
-                            false,
-                            true,
-                            cx,
-                            Self::close_image,
-                        ),
-                    ),
-                )
-                .child(
-                    div().relative().flex_1().min_h_0().child(
+            if let Some(path) = self.image_preview.clone() {
+                return frame
+                    .id("image-preview")
+                    .track_focus(&self.pane_focus)
+                    .relative()
+                    .child(
                         img(path)
                             .absolute()
                             .inset_0()
                             .size_full()
                             .object_fit(ObjectFit::Contain),
-                    ),
-                );
+                    )
+                    .child(
+                        div()
+                            .absolute()
+                            .top_2()
+                            .right_2()
+                            .rounded(px(5.))
+                            .bg(rgb(EDGE))
+                            .child(
+                                self.control(
+                                    "image-close",
+                                    row()
+                                        .gap_1()
+                                        .text_color(rgb(INK))
+                                        .child(div().text_base().child("×"))
+                                        .child(keycap("Esc")),
+                                    false,
+                                    true,
+                                    cx,
+                                    Self::close_image,
+                                )
+                                .px_2(),
+                            ),
+                    );
+            }
+            return frame
+                .id("keyboard-shortcuts")
+                .track_focus(&self.pane_focus)
+                .child(self.shortcuts(cx));
         }
 
         let composing = self.screen == Screen::Compose;
@@ -186,20 +196,26 @@ impl Composer {
             .px_1p5()
             .py_0p5()
             .rounded(px(5.))
-            .text_size(px(12.))
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(rgb(if selected { INK } else { MUTED }))
             .whitespace_nowrap()
             .when(selected, |el| el.bg(rgba(ACTIVE)))
             .when(!enabled, |el| el.opacity(0.55))
             .when(enabled, |el| {
                 el.track_focus(&handle)
                     .cursor_pointer()
-                    .hover(|el| el.bg(rgba(ACTIVE)).text_color(rgb(INK)))
-                    .focus(|el| el.bg(rgba(FOCUS)).text_color(rgb(INK)))
+                    // Hover and focus only paint the background. A text property
+                    // here would replace the label's size and weight.
+                    .hover(|el| el.bg(rgba(ACTIVE)))
+                    .focus(|el| el.bg(rgba(FOCUS)))
                     .on_click(cx.listener(move |this, _, window, cx| clicked(this, window, cx)))
             })
-            .child(label)
+            .child(
+                div()
+                    .w_full()
+                    .text_size(px(12.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(rgb(if selected { INK } else { MUTED }))
+                    .child(label),
+            )
     }
 
     fn notice(&self) -> Option<Div> {
@@ -268,14 +284,13 @@ impl Composer {
                             el.child(
                                 self.control(
                                     "copy-error",
-                                    "Copy",
+                                    div().text_color(rgb(ERROR)).child("Copy"),
                                     false,
                                     true,
                                     cx,
                                     Self::copy_error,
                                 )
-                                .flex_shrink_0()
-                                .text_color(rgb(ERROR)),
+                                .flex_shrink_0(),
                             )
                         }),
                 )
@@ -340,7 +355,7 @@ fn quiet(text: impl Into<String>) -> Div {
 }
 
 /// Raycast-style shortcut cap: tiny mono glyphs on a faint chalk tile.
-fn keycap(keys: &'static str) -> Div {
+fn keycap(keys: impl Into<String>) -> Div {
     div()
         .flex_shrink_0()
         .px(px(4.))
@@ -354,5 +369,5 @@ fn keycap(keys: &'static str) -> Div {
         .font_weight(FontWeight::NORMAL)
         .text_color(rgb(MUTED))
         .whitespace_nowrap()
-        .child(keys)
+        .child(keys.into())
 }

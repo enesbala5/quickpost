@@ -219,15 +219,15 @@ try:
     assert state()['draft']['text'] == '', state()
     time.sleep(0.4)  # Selection is persisted before the compose screen repaints.
     print('PASS: /targets opens named destinations; arrows and Enter select without sending', flush=True)
-    click(145, compact[1] - 26)
+    click(250, compact[1] - 26)
     time.sleep(0.2)
     command('xdotool', 'key', '--clearmodifiers', 'Down', 'Down', 'Return')
     until('account picker selected alternate X account', lambda: state()['draft']['publisher'] == 'second-x')
     command('xdotool', 'key', '--clearmodifiers', 'ctrl+shift+Tab')
     until('reverse platform switching skips accounts', lambda: state()['draft']['publisher'] == 'karakeep')
-    command('xdotool', 'key', '--clearmodifiers', 'ctrl+Tab')
-    until('returning to X remembers the alternate account', lambda: state()['draft']['publisher'] == 'second-x')
-    click(145, compact[1] - 26)
+    command('xdotool', 'key', '--clearmodifiers', 'ctrl+1')
+    until('numbered tab remembers the alternate X account', lambda: state()['draft']['publisher'] == 'second-x')
+    click(205, compact[1] - 26)
     time.sleep(0.2)
     command('xdotool', 'key', '--clearmodifiers', 'Down', 'Return')
     until('returned to the fixture X account', lambda: state()['draft']['publisher'] == 'local-publisher')
@@ -237,10 +237,21 @@ try:
     command('xdotool', 'key', '--clearmodifiers', 'ctrl+a', 'BackSpace')
     until('composer shrinks when text is removed', lambda: geometry() == compact)
     # Use the button: Xvfb/xdotool can synthesize Alt+F1 for the F1 keysym.
-    click(compact[0] - 169, compact[1] - 26)
+    click(50, 55)
     shortcuts_size = until('composer grows for keyboard shortcuts',
                            lambda: geometry() if geometry()[1] > compact[1] else None)
+    assert shortcuts_size[0] > compact[0]
     command('magick', 'import', '-silent', '-window', win, str(work / 'shortcuts.png'))
+    click(65, 73)  # Edit shortcuts
+    click(65, 149)  # Record Keyboard shortcuts
+    command('xdotool', 'key', '--clearmodifiers', 'ctrl+Return')
+    command('magick', 'import', '-silent', '-window', win, str(work / 'binding-conflict.png'))
+    assert not state().get('last_receipt')
+    # Conflict leaves capture active: pressing Ctrl+G now should replace F1, not Send.
+    command('xdotool', 'key', '--clearmodifiers', 'ctrl+g')
+    click(38, 73)  # Save
+    config = qp / 'config/shortcuts.json'
+    until('custom shortcut saved', lambda: config.exists() and json.loads(config.read_text()) == {'shortcuts':'ctrl-g'})
     command('xdotool', 'key', '--clearmodifiers', 'Escape')
     until('composer shrinks when shortcuts close', lambda: geometry() == compact)
     print('PASS: text and shortcuts expand the window; clearing text and Esc restore its size', flush=True)
@@ -279,7 +290,7 @@ try:
     until('slash selection opens Tools', lambda: geometry() == compact)
     command('xdotool', 'key', '--clearmodifiers', 'Down', 'Return')
     until('Tools keyboard selection opens the schedule picker',
-          lambda: geometry()[1] > shortcuts_size[1])
+          lambda: geometry()[1] > compact[1])
     command('xdotool', 'key', '--clearmodifiers', 'Escape')
     until('Esc leaves schedule unchanged', lambda: geometry() == compact)
     assert state() == saved, state()
@@ -297,10 +308,11 @@ try:
     until('typed + pasted draft persisted', lambda: state()['draft']['text'] == expected)
     shutil.copyfile(state_path, work / 'draft-before-send.json')
     print('PASS: real typing + isolated clipboard paste persisted', flush=True)
-    for publisher, platform in (('local-publisher', 'threads'), ('karakeep', 'karakeep'), ('local-publisher', 'x')):
-        command('xdotool', 'key', '--clearmodifiers', 'ctrl+Tab')
+    for slot, publisher, platform in ((2, 'local-publisher', 'threads'), (3, 'karakeep', 'karakeep'), (1, 'local-publisher', 'x')):
+        command('xdotool', 'key', '--clearmodifiers', f'ctrl+{slot}')
         until(f'{publisher}:{platform} channel selected', lambda: state()['draft']['target']['platformId'] == platform)
         assert state()['draft']['publisher'] == publisher and state()['draft']['text'] == expected, state()
+        time.sleep(0.25)  # Let the asynchronous selection repaint and the tab pill settle.
         command('magick', 'import', '-silent', '-window', win, str(work / f'channel-{platform}.png'))
     print('PASS: icon tabs switch destinations without changing text', flush=True)
     command('magick', 'import', '-silent', '-window', win, str(work / 'composer.png'))
@@ -330,10 +342,49 @@ try:
     # scheduling through the public CLI while the UI is stopped (no stale edit).
     if not cli.is_file():
         raise RuntimeError('Extended schedule smoke needs sibling quickpost CLI; never builds it')
+    # Regression: Hyprland accepted the floating-frame resize, but the client
+    # still has its compact viewport. Simulate that reply without a real session.
+    fake_bin = work / 'fake-compositor'
+    fake_bin.mkdir()
+    fake_ctl = fake_bin / 'hyprctl'
+    arm = fake_bin / 'ack-next'
+    fake_ctl.write_text(f'#!{shutil.which("sh")}\nif [ -e "{arm}" ]; then\n'
+                        f'  rm "{arm}"\n  echo "{shortcuts_size[0]} {shortcuts_size[1]}"\n'
+                        'else echo false; fi\n')
+    fake_ctl.chmod(0o700)
+    old_path = env['PATH']
+    env.update(HYPRLAND_INSTANCE_SIGNATURE='fixture-only', PATH=f'{fake_bin}:{old_path}')
+    ui = spawn([str(binary)], 'ui-resize.log', cwd=str(root))
+    del env['HYPRLAND_INSTANCE_SIGNATURE']
+    env['PATH'] = old_path
+    win = until('resize fixture window', window, 45)
+    focus_composer()
+    until('fixture starts compact', lambda: geometry() == compact)
+    arm.touch()
+    command('xdotool', 'key', '--clearmodifiers', 'ctrl+g')
+    until('shortcut panel repairs unacknowledged resize',
+          lambda: not arm.exists() and geometry() == shortcuts_size)
+    command('xdotool', 'key', '--clearmodifiers', 'Escape')
+    until('fixture restores compact size', lambda: geometry() == compact)
+    command('xdotool', 'key', '--clearmodifiers', 'Escape')
+    until('fixture exits', lambda: ui.poll() == 0)
+
     command('xdotool', 'mousemove', '0', '0')
     ui = spawn([str(binary)], 'ui-image.log', cwd=str(root))
     win = until('image-test composer window', window, 45)
     focus_composer()
+    command('xdotool', 'key', '--clearmodifiers', 'ctrl+g')
+    until('saved shortcut works after restart', lambda: geometry() == shortcuts_size)
+    click(65, 73)  # Edit > Restore defaults > Cancel must not write settings.
+    click(200, 73)
+    click(98, 73)
+    assert json.loads(config.read_text()) == {'shortcuts':'ctrl-g'}
+    click(65, 73)
+    click(200, 73)
+    click(38, 73)
+    until('saved defaults clear overrides', lambda: json.loads(config.read_text()) == {})
+    command('xdotool', 'key', '--clearmodifiers', 'Escape')
+    until('compact size restored', lambda: geometry() == compact)
     image_text = 'Scheduled isolated image smoke'
     command('xdotool', 'type', '--clearmodifiers', '--delay', '35', '--', image_text)
     until('image-test text persisted', lambda: state()['draft']['text'] == image_text)

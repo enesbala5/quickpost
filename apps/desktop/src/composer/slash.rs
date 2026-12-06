@@ -1,3 +1,5 @@
+use super::shortcuts::{Bindings, Shortcut};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SlashAction {
     Targets,
@@ -15,7 +17,27 @@ pub(crate) struct SlashCommand {
     pub action: SlashAction,
 }
 
+impl SlashCommand {
+    pub(crate) fn key_label(&self, bindings: &Bindings) -> Option<String> {
+        Some(bindings.label(match self.action {
+            SlashAction::Attach => Shortcut::Attach,
+            SlashAction::Schedule => Shortcut::Schedule,
+            SlashAction::Tools => Shortcut::Tools,
+            SlashAction::Mode => Shortcut::Mode,
+            SlashAction::Shortcuts => Shortcut::Help,
+            // The palette opens only at an empty selection, where Ctrl+C opens Reset.
+            SlashAction::Reset => return Some("Ctrl+C".into()),
+            SlashAction::Targets => return None,
+        }))
+    }
+}
+
 static COMMANDS: [SlashCommand; 7] = [
+    SlashCommand {
+        name: "attach",
+        description: "Attach images to the draft",
+        action: SlashAction::Attach,
+    },
     SlashCommand {
         name: "targets",
         description: "Choose a destination",
@@ -25,11 +47,6 @@ static COMMANDS: [SlashCommand; 7] = [
         name: "schedule",
         description: "Set the date and time",
         action: SlashAction::Schedule,
-    },
-    SlashCommand {
-        name: "attach",
-        description: "Attach images to the draft",
-        action: SlashAction::Attach,
     },
     SlashCommand {
         name: "tools",
@@ -83,15 +100,27 @@ mod tests {
         assert_eq!(
             names,
             [
+                "attach",
                 "targets",
                 "schedule",
-                "attach",
                 "tools",
                 "mode",
                 "shortcuts",
                 "reset"
             ]
         );
+    }
+
+    #[test]
+    fn command_rows_show_only_their_own_active_binding() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("shortcuts.json"), r#"{"attach":"alt-i"}"#).unwrap();
+        let bindings = Bindings::load(dir.path()).unwrap();
+        assert_eq!(
+            matches("attach")[0].key_label(&bindings).as_deref(),
+            Some("Alt+I")
+        );
+        assert!(matches("targets")[0].key_label(&bindings).is_none());
     }
 
     #[test]

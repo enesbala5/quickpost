@@ -8,7 +8,7 @@ use gpui::{
 };
 use gpui_component::input::{InputEvent, InputState};
 
-use super::{Command, Composer, Screen};
+use super::{Command, Composer, Screen, shortcuts::Shortcut};
 use crate::clipboard::{self, Content, Paste};
 
 impl Composer {
@@ -261,6 +261,41 @@ impl Composer {
             }
             return;
         }
+        if self.keys && self.screen == Screen::Compose {
+            if self.capture_shortcut(stroke, cx) {
+                cx.stop_propagation();
+                return;
+            }
+            if key == "escape" && plain {
+                if self.shortcut_edit.is_some() {
+                    self.finish_shortcuts(false, window, cx);
+                } else {
+                    self.toggle_shortcuts(window, cx);
+                }
+            } else if self.shortcut_edit.is_none()
+                && self.bindings.lookup(stroke) == Some(Shortcut::Help)
+            {
+                self.toggle_shortcuts(window, cx);
+            } else if (arrow && plain) || (key == "tab" && !m.control && !m.alt && !m.platform) {
+                if matches!(key, "up" | "left") || m.shift {
+                    window.focus_prev();
+                } else {
+                    window.focus_next();
+                }
+                if let Some(index) = super::shortcuts::SPECS.iter().position(|s| {
+                    self.controls
+                        .get(&format!("shortcut-{:?}", s.action))
+                        .is_some_and(|handle| handle.is_focused(window))
+                }) {
+                    self.shortcut_scroll.scroll_to_item(index);
+                }
+            } else {
+                // Allow native button activation; no compose command runs here.
+                return;
+            }
+            cx.stop_propagation();
+            return;
+        }
         let editor_focused = self.editor.read(cx).focus_handle(cx).is_focused(window);
         if editor_focused
             && self
@@ -326,6 +361,45 @@ impl Composer {
             return;
         }
 
+        if matches!(self.screen, Screen::Compose | Screen::Targets)
+            && let Some(action) = self.bindings.lookup(stroke)
+        {
+            let compose = self.screen == Screen::Compose;
+            match action {
+                Shortcut::Help if compose && self.success.is_none() => {
+                    self.toggle_shortcuts(window, cx)
+                }
+                Shortcut::Send if compose => {
+                    if let Some(mode) = self.mode() {
+                        self.command(Command::Submit(mode), window, cx);
+                    }
+                }
+                Shortcut::Mode if compose && self.can_switch_mode() => self.cycle_mode(window, cx),
+                Shortcut::Schedule if compose => self.open_schedule(window, cx),
+                Shortcut::Attach if compose => self.attach(window, cx),
+                Shortcut::Tools if compose && !self.locked() => {
+                    self.screen(Screen::Tools, window, cx)
+                }
+                Shortcut::Next | Shortcut::NextAlt if !self.locked() => {
+                    self.step_target(1, window, cx)
+                }
+                Shortcut::Previous | Shortcut::PreviousAlt if !self.locked() => {
+                    self.step_target(-1, window, cx)
+                }
+                Shortcut::Tab(index) if !self.locked() => {
+                    let targets = self.targets();
+                    if let Some(choice) = self.platform_choices(&targets).get(index)
+                        && !choice.matches(&self.draft)
+                    {
+                        self.select(choice.selector(), window, cx);
+                    }
+                }
+                _ => return,
+            }
+            cx.stop_propagation();
+            return;
+        }
+
         match key {
             "enter"
                 if m.shift
@@ -342,45 +416,6 @@ impl Composer {
                 });
             }
             "escape" if plain => self.escape(window, cx),
-            "f1" if plain && self.screen == Screen::Compose && self.success.is_none() => {
-                self.toggle_shortcuts(window, cx);
-            }
-            "enter" if ctrl && m.shift && self.screen == Screen::Compose => {
-                self.open_schedule(window, cx)
-            }
-            "enter" if ctrl && !m.shift && self.screen == Screen::Compose => {
-                if let Some(mode) = self.mode() {
-                    self.command(Command::Submit(mode), window, cx);
-                }
-            }
-            "tab"
-                if m.shift
-                    && !m.control
-                    && !m.alt
-                    && !m.platform
-                    && self.screen == Screen::Compose
-                    && !self.locked()
-                    && self.can_switch_mode() =>
-            {
-                self.cycle_mode(window, cx);
-            }
-            "tab"
-                if ctrl
-                    && matches!(self.screen, Screen::Compose | Screen::Targets)
-                    && !self.locked() =>
-            {
-                self.step_target(if m.shift { -1 } else { 1 }, window, cx);
-            }
-            "left" | "right"
-                if m.alt
-                    && !m.shift
-                    && !m.control
-                    && !m.platform
-                    && matches!(self.screen, Screen::Compose | Screen::Targets)
-                    && !self.locked() =>
-            {
-                self.step_target(if key == "left" { -1 } else { 1 }, window, cx);
-            }
             "enter"
                 if plain && self.screen == Screen::Reset && self.pane_focus.is_focused(window) =>
             {
@@ -399,10 +434,6 @@ impl Composer {
                     return;
                 }
                 self.apply_schedule(window, cx);
-            }
-            "o" if ctrl && !m.shift && self.screen == Screen::Compose => self.attach(window, cx),
-            "k" if ctrl && !m.shift && self.screen == Screen::Compose && !self.locked() => {
-                self.screen(Screen::Tools, window, cx);
             }
             "v" if ctrl && !m.shift && editor_focused && self.screen == Screen::Compose => {
                 self.paste(window, cx)

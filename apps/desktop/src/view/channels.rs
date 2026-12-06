@@ -8,7 +8,7 @@ use gpui::{
 use gpui_component::tooltip::Tooltip;
 
 use super::{CAP, INK, MUTED, RULE, row};
-use crate::composer::{Composer, TargetChoice};
+use crate::composer::{Composer, TargetChoice, shortcuts::Shortcut};
 
 const WIDTH: f32 = 32.;
 const HEIGHT: f32 = 24.;
@@ -118,12 +118,17 @@ impl Composer {
                     let selected = Some(index) == active;
                     let selector = choice.selector();
                     let tooltip = SharedString::from(format!(
-                        "{} · {} / {}",
+                        "{} · {} / {}{}",
                         choice.destination.label,
                         choice.provider_label(),
                         choice
                             .account_label()
-                            .unwrap_or(&choice.destination.account_id)
+                            .unwrap_or(&choice.destination.account_id),
+                        if index < 9 {
+                            format!(" · {}", self.bindings.label(Shortcut::Tab(index)))
+                        } else {
+                            String::new()
+                        }
                     ));
                     let asset = match choice.destination.platform_id.as_str() {
                         "x" => Some(X),
@@ -134,6 +139,8 @@ impl Composer {
                         .flex()
                         .items_center()
                         .justify_center()
+                        .text_size(px(ICON_SIZE))
+                        .text_color(rgb(if selected { INK } else { MUTED }))
                         .when_some(asset, |el, path| {
                             el.child(
                                 svg()
@@ -161,8 +168,6 @@ impl Composer {
                     .h(px(HEIGHT))
                     .p_0()
                     .rounded_full()
-                    .text_size(px(ICON_SIZE))
-                    .when(selected, |el| el.text_color(rgb(INK)))
                     .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
                 })),
         )

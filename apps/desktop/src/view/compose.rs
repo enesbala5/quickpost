@@ -7,18 +7,16 @@ use gpui::{
 use gpui_component::input::Input;
 use quickpost_core::Media;
 
-use super::{
-    ACTIVE, EDGE, INK, MUTED, PLACEHOLDER, RULE, WARNING, column, keycap, quiet, row, title,
-};
+use super::{ACTIVE, EDGE, INK, MUTED, PLACEHOLDER, RULE, WARNING, column, keycap, quiet, row};
 use crate::{
-    composer::{Command, Composer, Mode, Screen, TargetChoice},
+    composer::{Command, Composer, Mode, TargetChoice, shortcuts::Shortcut},
     schedule,
 };
 
 fn destination_placeholder(mode: Option<&Mode>, target: Option<&TargetChoice>) -> Div {
     let text = if let (Some(mode), Some(target)) = (mode, target) {
         let label = &target.destination.label;
-        let mut prompt = format!("{} · {label}", mode.label);
+        let mut prompt = format!("{} {label}", mode.label);
         let handle = target.account_label().map(|label| {
             prompt.push(' ');
             let start = prompt.len();
@@ -68,7 +66,29 @@ impl Composer {
         let targets = self.targets();
         let target = targets.iter().find(|target| target.matches(&self.draft));
         let mode = self.mode();
-        let show_placeholder = error.is_none() && self.draft.text.is_empty();
+        // A leftover space is still an empty composer: keep the prompt and the
+        // shortcut hint, instead of a blank field that only says "1 chars".
+        let blank = self.draft.text.trim().is_empty();
+        let show_placeholder = error.is_none() && blank;
+        let tip = (show_placeholder && !self.slash_open).then(|| {
+            row()
+                .mt_2()
+                .gap_2()
+                .child(
+                    self.control(
+                        "keys-key",
+                        row()
+                            .gap_1()
+                            .child("Shortcuts")
+                            .child(keycap(self.bindings.label(Shortcut::Help))),
+                        false,
+                        true,
+                        cx,
+                        Self::toggle_shortcuts,
+                    ),
+                )
+                .child(quiet("Type / for commands").text_color(rgb(PLACEHOLDER)))
+        });
         let editor = div()
             .relative()
             .w_full()
@@ -84,16 +104,7 @@ impl Composer {
                     .p_0()
                     .text_size(px(15.5))
                     .line_height(px(23.)),
-            )
-            .when(show_placeholder && !self.slash_open, |el| {
-                el.child(
-                    quiet("Ctrl+V to paste · Ctrl+O to attach · type / for commands")
-                        .absolute()
-                        .top(px(27.))
-                        .left_0()
-                        .text_color(rgb(PLACEHOLDER)),
-                )
-            });
+            );
         if self.slash_open {
             let editor = editor.child(div().absolute().inset_0().on_mouse_down(
                 MouseButton::Left,
@@ -179,15 +190,15 @@ impl Composer {
                 "mode",
                 row()
                     .gap_1()
+                    .text_size(px(11.))
                     .child(mode.label.clone())
                     .child(div().text_color(rgb(MUTED)).child("▾"))
-                    .child(keycap("⇧Tab")),
+                    .child(keycap(self.bindings.label(Shortcut::Mode))),
                 false,
                 enabled,
                 cx,
                 Self::cycle_mode,
             )
-            .text_size(px(11.))
         });
 
         let chrome = row()
@@ -203,77 +214,55 @@ impl Composer {
                     .min_w_0()
                     .overflow_x_scroll()
                     .children(channels)
-                    .children(account_picker)
-                    .children(mode_switch),
+                    .children(mode_switch)
+                    .when(!can_switch_mode, |el| {
+                        el.children(target.map(|t| quiet(t.provider_label())))
+                    })
+                    .children(account_picker),
             )
             .children(
                 self.counts()
                     .map(|counts| counts.flex_1().min_w_0().justify_end()),
             )
-            .child(
-                row()
-                    .gap_1()
-                    .flex_shrink_0()
-                    .child(
-                        self.control(
-                            "keys-key",
-                            row().gap_1().child("Shortcuts").child(keycap("F1")),
-                            self.keys,
-                            true,
-                            cx,
-                            Self::toggle_shortcuts,
-                        )
-                        .text_size(px(11.)),
-                    )
-                    .children(mode.map(|mode| {
-                        let label = if can_switch_mode {
-                            "Run".to_owned()
-                        } else {
-                            target.unwrap().provider_label()
-                        };
-                        self.control(
-                            "send-key",
-                            row()
-                                .gap_1p5()
-                                .child(label)
-                                .child(keycap("Ctrl ↵").text_color(rgb(INK))),
-                            false,
-                            enabled,
-                            cx,
-                            move |this, window, cx| {
-                                this.command(Command::Submit(mode.clone()), window, cx)
-                            },
-                        )
-                        .ml_1()
-                        .px_3()
+            .child(row().gap_1().flex_shrink_0().children(mode.map(|mode| {
+                let label = match target {
+                    Some(t) if t.publisher == "karakeep" => "Save to Karakeep".to_owned(),
+                    _ => "Send".to_owned(),
+                };
+                self.control(
+                    "send-key",
+                    row()
+                        .gap_1p5()
                         .text_size(px(13.))
-                        .bg(rgba(ACTIVE))
                         .text_color(rgb(INK))
-                    })),
-            );
-
-        let body = if self.keys {
-            column()
-                .gap_2()
-                .children(error)
-                .child(self.shortcuts(enabled, cx))
-        } else {
-            column()
-                .gap_1()
-                .child(
-                    column()
-                        .min_h(px(6. * 23.))
-                        .gap_1()
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|this, _, window, cx| this.focus_editor(window, cx)),
-                        )
-                        .children(error)
-                        .child(editor),
+                        .child(label)
+                        .child(keycap(self.bindings.label(Shortcut::Send)).text_color(rgb(INK))),
+                    false,
+                    enabled,
+                    cx,
+                    move |this, window, cx| this.command(Command::Submit(mode.clone()), window, cx),
                 )
-                .children(thumbs)
-                .children(schedule)
-        };
+                .ml_1()
+                .px_3()
+                .bg(rgba(ACTIVE))
+            })));
+
+        let body = column()
+            .gap_1()
+            .child(
+                column()
+                    .min_h(px(6. * 23.))
+                    .gap_1()
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, window, cx| this.focus_editor(window, cx)),
+                    )
+                    .children(error)
+                    .child(editor)
+                    .children(tip),
+            )
+            .children(thumbs)
+            .children(schedule);
 
         column().gap_1().child(body).child(chrome)
     }
@@ -290,6 +279,7 @@ impl Composer {
             .saturating_sub(VISIBLE_ROWS / 2)
             .min(count.saturating_sub(VISIBLE_ROWS));
         column()
+            .pt_1()
             .gap_1()
             .child(
                 column()
@@ -324,7 +314,8 @@ impl Composer {
                                     .child(
                                         div().w(px(105.)).flex_shrink_0().child(format!("/{name}")),
                                     )
-                                    .child(quiet(description).truncate().min_w_0())
+                                    .child(quiet(description).truncate().min_w_0().flex_1())
+                                    .children(command.key_label(&self.bindings).map(keycap))
                                     .on_click(cx.listener(move |this, _, window, cx| {
                                         this.choose_slash(index, window, cx)
                                     }))
@@ -366,80 +357,13 @@ impl Composer {
             )
     }
 
-    fn shortcuts(&mut self, enabled: bool, cx: &Context<Self>) -> Div {
-        fn entry(label: &'static str, keys: &'static str) -> Div {
-            row()
-                .w_full()
-                .justify_between()
-                .gap_2()
-                .child(label)
-                .child(keycap(keys))
-        }
-
-        let attach = self.control(
-            "attach",
-            entry("Attach image…", "Ctrl O"),
-            false,
-            enabled,
-            cx,
-            Self::attach,
-        );
-        let tools = self.control(
-            "tools",
-            entry("Tools…", "Ctrl K"),
-            false,
-            enabled,
-            cx,
-            |this, window, cx| {
-                this.screen(Screen::Tools, window, cx);
-            },
-        );
-
-        let shortcut = |label, keys| entry(label, keys).px_1p5().py_1();
-        column()
-            .min_h(px(200.))
-            .pb_2()
-            .gap_3()
-            .child(title("Keyboard shortcuts"))
-            .child(
-                row()
-                    .items_start()
-                    .gap_6()
-                    .text_size(px(12.))
-                    .child(
-                        column()
-                            .flex_1()
-                            .gap_1p5()
-                            .child(shortcut("Commands / literal slash", "/ or //"))
-                            .child(shortcut("New line", "Enter / ⇧↵"))
-                            .child(shortcut("Paste", "Ctrl V"))
-                            .child(shortcut("Copy / reset", "Ctrl C"))
-                            .when(self.can_schedule(), |el| {
-                                el.child(shortcut("Set time", "Ctrl ⇧↵"))
-                            })
-                            .child(attach.py_1().text_color(rgb(INK))),
-                    )
-                    .child(
-                        column()
-                            .flex_1()
-                            .gap_1p5()
-                            .when(self.mode().is_some(), |el| {
-                                el.child(shortcut("Send", "Ctrl ↵"))
-                            })
-                            .child(shortcut("Next / previous platform", "Ctrl (⇧) Tab"))
-                            .child(shortcut("Move focus", "Tab"))
-                            .child(shortcut("Close shortcuts", "Esc"))
-                            .child(tools.py_1().text_color(rgb(INK))),
-                    ),
-            )
-    }
-
     fn counts(&self) -> Option<Stateful<Div>> {
         let limit = self.target().and_then(|choice| choice.destination.limit);
         let count = self.draft.text.chars().count();
+        let blank = self.draft.text.trim().is_empty();
         let count_label = limit
             .map(|limit| format!("{count} / {limit}"))
-            .or_else(|| (count > 0).then(|| format!("{count} chars")));
+            .or_else(|| (!blank && count > 0).then(|| format!("{count} chars")));
         if count_label.is_none() && self.status_items.is_empty() {
             return None;
         }

@@ -1,5 +1,9 @@
 //! Keep a growing popup on-screen. Wayland clients cannot position themselves.
-use std::{cell::Cell, rc::Rc, time::Instant};
+use std::{
+    cell::Cell,
+    rc::Rc,
+    time::{Duration, Instant},
+};
 
 use gpui::{App, Pixels, Size, Window, px, size};
 
@@ -83,10 +87,31 @@ impl WindowFit {
         }
         // Native resize can trigger layout; never do it during prepaint.
         let fit = self.clone();
-        window.defer(cx, move |window, _| {
-            if fit.0.requested.get() == Some(desired) && !resize_hyprland(desired, keep_top) {
-                window.resize(desired);
+        window.defer(cx, move |window, cx| {
+            if fit.0.requested.get() != Some(desired) {
+                return;
             }
+            let Some(effective) = resize_hyprland(desired, keep_top) else {
+                window.resize(desired);
+                return;
+            };
+            // A successful dispatch describes the floating frame, not an acknowledgement
+            // from the Wayland client. If configure didn't reach the viewport, finish
+            // the resize natively instead of caching a compact viewport as expanded.
+            window
+                .spawn(cx, async move |cx| {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(160))
+                        .await;
+                    let _ = cx.update(|window, _| {
+                        if fit.0.requested.get() == Some(desired)
+                            && window.viewport_size() != effective
+                        {
+                            window.resize(effective);
+                        }
+                    });
+                })
+                .detach();
         });
     }
 }
@@ -97,8 +122,12 @@ pub fn available_size(window: &Window, cx: &App) -> Size<Pixels> {
     };
     let bounds = display.bounds();
     #[cfg(target_os = "linux")]
-    if std::env::var_os("WAYLAND_DISPLAY").is_none() && std::env::var_os("DISPLAY").is_some() {
-        // X11's native resize keeps the top left fixed, including without a WM.
+    if std::env::var_os("WAYLAND_DISPLAY").is_none()
+        && std::env::var_os("DISPLAY").is_some()
+        && std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_none()
+    {
+        // Native X11 resize keeps the top left fixed. Under Hyprland we also
+        // reposition the frame: space above a bottom-anchored popup is available.
         let origin = window.bounds().origin;
         return size(
             (bounds.right() - origin.x.max(bounds.origin.x)).max(px(1.)),
@@ -108,10 +137,8 @@ pub fn available_size(window: &Window, cx: &App) -> Size<Pixels> {
     bounds.size
 }
 
-fn resize_hyprland(desired: Size<Pixels>, keep_top: bool) -> bool {
-    if std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_none() {
-        return false;
-    }
+fn resize_hyprland(desired: Size<Pixels>, keep_top: bool) -> Option<Size<Pixels>> {
+    std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE")?;
     // Use the compositor's own geometry (logical placement, scale, and reserved edges).
     // Keep draft text in place while the palette grows beneath it; other views keep the bottom anchor.
     let code = format!(
@@ -129,11 +156,12 @@ fn resize_hyprland(desired: Size<Pixels>, keep_top: bool) -> bool {
                     w.at.x + (w.size.x - width) / 2)))
                 local anchor_y = {keep_top} and w.at.y or w.at.y + w.size.y - height
                 local y = math.floor(math.max(top, math.min(m.y + mh - r.bottom - height, anchor_y)))
-                if w.size.x == width and w.size.y == height then return true end
-                local resized = hl.dispatch(hl.dsp.window.resize({{window = w, x = width, y = height}}))
-                if not resized.ok then return false end
-                hl.dispatch(hl.dsp.window.move({{window = w, x = x, y = y}}))
-                return true
+                if w.size.x ~= width or w.size.y ~= height then
+                    local resized = hl.dispatch(hl.dsp.window.resize({{window = w, x = width, y = height}}))
+                    if not resized.ok then return false end
+                    hl.dispatch(hl.dsp.window.move({{window = w, x = x, y = y}}))
+                end
+                return string.format("%d %d", width, height)
             end
         end
         return false
@@ -142,8 +170,19 @@ fn resize_hyprland(desired: Size<Pixels>, keep_top: bool) -> bool {
         width = u32::from(desired.width),
         height = u32::from(desired.height),
     );
-    std::process::Command::new("hyprctl")
+    let output = std::process::Command::new("hyprctl")
         .args(["repl", &code])
         .output()
-        .is_ok_and(|output| output.status.success() && output.stdout.trim_ascii() == b"true")
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let (width, height) = std::str::from_utf8(&output.stdout)
+        .ok()?
+        .trim()
+        .split_once(' ')?;
+    Some(size(
+        px(width.parse::<u32>().ok()? as f32),
+        px(height.parse::<u32>().ok()? as f32),
+    ))
 }
