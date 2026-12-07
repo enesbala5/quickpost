@@ -83,7 +83,10 @@ impl Composer {
         if self.locked() || self.conflict {
             return;
         }
-        if self.slash_open && matches!(command, Command::Hide) {
+        if self.slash.is_some() {
+            if !matches!(command, Command::Hide) {
+                return;
+            }
             self.close_slash(window, cx);
         }
         self.next = Some(command);

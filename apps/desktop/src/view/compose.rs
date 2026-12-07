@@ -1,10 +1,10 @@
 //! Uninterrupted writing surface, thumbnails, and the footer.
 use gpui::{
-    Context, Div, HighlightStyle, InteractiveElement, MouseButton, ObjectFit, ParentElement,
-    Stateful, StatefulInteractiveElement, Styled, StyledImage, StyledText, Window, div, img,
-    prelude::FluentBuilder, px, rgb, rgba,
+    Context, Div, Entity, Focusable, HighlightStyle, InteractiveElement, MouseButton, ObjectFit,
+    ParentElement, Pixels, Stateful, StatefulInteractiveElement, Styled, StyledImage, StyledText,
+    Window, div, img, prelude::FluentBuilder, px, rgb, rgba,
 };
-use gpui_component::input::Input;
+use gpui_component::input::{Input, InputState};
 use quickpost_core::Media;
 
 use super::{ACTIVE, EDGE, INK, MUTED, PLACEHOLDER, RULE, WARNING, column, keycap, quiet, row};
@@ -12,6 +12,25 @@ use crate::{
     composer::{Command, Composer, Mode, TargetChoice, shortcuts::Shortcut},
     schedule,
 };
+
+const EDITOR_LINE: f32 = 23.;
+const EDITOR_MIN: f32 = 6. * EDITOR_LINE;
+const ROW_HEIGHT: f32 = 28.;
+const ROW_GAP: f32 = 2.;
+const MENU_GAP: f32 = 4.;
+
+fn palette_height(rows: usize) -> Pixels {
+    px(rows as f32 * ROW_HEIGHT + (rows - 1) as f32 * ROW_GAP)
+}
+
+fn draft_input(state: &Entity<InputState>) -> Input {
+    Input::new(state)
+        .appearance(false)
+        .tab_index(0)
+        .p_0()
+        .text_size(px(15.5))
+        .line_height(px(EDITOR_LINE))
+}
 
 fn destination_placeholder(mode: Option<&Mode>, target: Option<&TargetChoice>) -> Div {
     let text = if let (Some(mode), Some(target)) = (mode, target) {
@@ -59,7 +78,7 @@ impl Composer {
         cx: &mut Context<Self>,
         error: Option<Div>,
     ) -> Div {
-        let enabled = !self.locked() && !self.conflict;
+        let enabled = self.slash.is_none() && !self.locked() && !self.conflict;
         // The input owns caret movement, scrolling, selection, and platform IME.
         // Leave it writable while the clipboard worker holds a captured selection.
         let disabled = self.locked() && self.busy != Some("Reading clipboard…");
@@ -69,8 +88,8 @@ impl Composer {
         // A leftover space is still an empty composer: keep the prompt and the
         // shortcut hint, instead of a blank field that only says "1 chars".
         let blank = self.draft.text.trim().is_empty();
-        let show_placeholder = error.is_none() && blank;
-        let tip = (show_placeholder && !self.slash_open).then(|| {
+        let show_placeholder = error.is_none() && blank && self.slash.is_none();
+        let tip = show_placeholder.then(|| {
             row()
                 .mt_2()
                 .gap_2()
@@ -89,33 +108,58 @@ impl Composer {
                 )
                 .child(quiet("Type / for commands").text_color(rgb(PLACEHOLDER)))
         });
-        let editor = div()
-            .relative()
-            .w_full()
-            .overflow_hidden()
-            .when(show_placeholder, |el| {
-                el.child(destination_placeholder(mode.as_ref(), target))
-            })
-            .child(
-                Input::new(&self.editor)
-                    .appearance(false)
-                    .tab_index(0)
-                    .disabled(disabled)
-                    .p_0()
-                    .text_size(px(15.5))
-                    .line_height(px(23.)),
-            );
-        if self.slash_open {
-            let editor = editor.child(div().absolute().inset_0().on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, window, cx| this.close_slash(window, cx)),
-            ));
-            return column()
-                .gap_2()
-                .children(error)
-                .child(editor)
-                .child(self.slash_palette(cx));
-        }
+        let editor = if let Some(session) = &mut self.slash {
+            let highlighted = session.selected;
+            let input = session.input.clone();
+            let initial_scroll = std::mem::take(&mut session.needs_initial_scroll);
+            // Reuse the editor's last layout slot. Results never take space from the window.
+            let measured = self.editor_height.get();
+            let height = if measured > px(0.) {
+                measured
+            } else {
+                px(EDITOR_MIN)
+            };
+            let visible_rows = (1..=3)
+                .rev()
+                .find(|&rows| height >= palette_height(rows) + px(MENU_GAP + EDITOR_LINE))
+                .unwrap_or(1);
+            let input_height = height - palette_height(visible_rows) - px(MENU_GAP);
+            column()
+                .h(height)
+                .flex_shrink_0()
+                .gap(px(MENU_GAP))
+                .overflow_hidden()
+                .when(initial_scroll, |el| {
+                    let input = input.downgrade();
+                    el.on_children_prepainted(move |_, window, cx| {
+                        let input = input.clone();
+                        window.defer(cx, move |window, cx| {
+                            // The scratch editor can scroll to its caret once it has layout.
+                            if let Some(input) = input.upgrade()
+                                && input.read(cx).focus_handle(cx).is_focused(window)
+                            {
+                                input.update(cx, |input, cx| {
+                                    input.set_cursor_position(input.cursor_position(), window, cx);
+                                });
+                            }
+                        });
+                    })
+                })
+                .child(draft_input(&input).h(input_height).flex_shrink_0())
+                .child(self.slash_palette(highlighted, visible_rows, cx))
+        } else {
+            column()
+                .relative()
+                .w_full()
+                .flex_grow()
+                .min_h(px(EDITOR_LINE + MENU_GAP + ROW_HEIGHT))
+                .overflow_hidden()
+                .when(show_placeholder, |el| {
+                    el.child(destination_placeholder(mode.as_ref(), target))
+                })
+                .child(draft_input(&self.editor).disabled(disabled))
+                .children(tip)
+        };
 
         let media = self.draft.media.clone();
         let thumbs = (!media.is_empty()).then(|| self.thumbnails(&media, true, cx));
@@ -247,19 +291,25 @@ impl Composer {
                 .bg(rgba(ACTIVE))
             })));
 
+        let editor_height = self.editor_height.clone();
+        let measure_editor = self.slash.is_none();
         let body = column()
             .gap_1()
             .child(
                 column()
-                    .min_h(px(6. * 23.))
+                    .min_h(px(EDITOR_MIN))
                     .gap_1()
+                    .on_children_prepainted(move |bounds, _, _| {
+                        if measure_editor && let Some(editor) = bounds.last() {
+                            editor_height.set(editor.size.height);
+                        }
+                    })
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|this, _, window, cx| this.focus_editor(window, cx)),
                     )
                     .children(error)
-                    .child(editor)
-                    .children(tip),
+                    .child(editor),
             )
             .children(thumbs)
             .children(schedule);
@@ -267,93 +317,52 @@ impl Composer {
         column().gap_1().child(body).child(chrome)
     }
 
-    fn slash_palette(&self, cx: &Context<Self>) -> Div {
-        const VISIBLE_ROWS: usize = 5;
-        const ROW_HEIGHT: f32 = 28.;
-        const ROW_GAP: f32 = 2.;
-
+    fn slash_palette(&self, highlighted: usize, visible_rows: usize, cx: &Context<Self>) -> Div {
         let matches = self.slash_matches(cx);
         let count = matches.len();
-        let start = self
-            .slash_selected
-            .saturating_sub(VISIBLE_ROWS / 2)
-            .min(count.saturating_sub(VISIBLE_ROWS));
+        let start = highlighted
+            .saturating_sub(visible_rows / 2)
+            .min(count.saturating_sub(visible_rows));
         column()
-            .pt_1()
-            .gap_1()
-            .child(
-                column()
-                    .gap(px(ROW_GAP))
-                    .when(count == 0, |el| el.child(quiet("No matching commands")))
-                    .children(
-                        matches
-                            .iter()
-                            .enumerate()
-                            .skip(start)
-                            .take(VISIBLE_ROWS)
-                            .map(|(index, command)| {
-                                let selected = index == self.slash_selected;
-                                let name = command.name;
-                                let description = command.description;
-                                row()
-                                    .id(("slash-command", index))
-                                    .cursor_pointer()
-                                    .hover(|el| el.bg(rgba(ACTIVE)))
-                                    .w_full()
-                                    .h(px(ROW_HEIGHT))
-                                    .flex_shrink_0()
-                                    .gap_3()
-                                    .px_2()
-                                    .rounded_sm()
-                                    .when(selected, |el| el.bg(rgba(ACTIVE)).text_color(rgb(INK)))
-                                    .child(div().w(px(10.)).flex_shrink_0().child(if selected {
-                                        "›"
-                                    } else {
-                                        ""
-                                    }))
-                                    .child(
-                                        div().w(px(105.)).flex_shrink_0().child(format!("/{name}")),
-                                    )
-                                    .child(quiet(description).truncate().min_w_0().flex_1())
-                                    .children(command.key_label(&self.bindings).map(keycap))
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        this.choose_slash(index, window, cx)
-                                    }))
-                            }),
-                    ),
-            )
-            .child(
-                row()
-                    .justify_between()
-                    .gap_2()
-                    .text_xs()
-                    .text_color(rgb(MUTED))
-                    .child(
+            .h(palette_height(visible_rows))
+            .flex_shrink_0()
+            .gap(px(ROW_GAP))
+            .when(count == 0, |el| {
+                el.child(quiet("No matching commands").px_2())
+            })
+            .children(
+                matches
+                    .iter()
+                    .enumerate()
+                    .skip(start)
+                    .take(visible_rows)
+                    .map(|(index, command)| {
+                        let selected = index == highlighted;
+                        let name = command.name;
+                        let description = command.description;
                         row()
-                            .flex_1()
-                            .min_w_0()
-                            .gap_2()
-                            .child(format!(
-                                "{}/{}",
-                                (self.slash_selected + 1).min(count),
-                                count
-                            ))
-                            .child("/")
-                            .child(
-                                Input::new(&self.slash_input)
-                                    .appearance(false)
-                                    .flex_1()
-                                    .min_w_0()
-                                    .p_0()
-                                    .text_xs()
-                                    .h(px(20.)),
-                            ),
-                    )
-                    .child(
-                        div()
+                            .id(("slash-command", index))
+                            .cursor_pointer()
+                            .hover(|el| el.bg(rgba(ACTIVE)))
+                            .w_full()
+                            .h(px(ROW_HEIGHT))
                             .flex_shrink_0()
-                            .child("↑ ↓ move · Enter choose · Esc close"),
-                    ),
+                            .gap_3()
+                            .px_2()
+                            .rounded_sm()
+                            .when(selected, |el| el.bg(rgba(ACTIVE)).text_color(rgb(INK)))
+                            .child(div().w(px(10.)).flex_shrink_0().child(if selected {
+                                "›"
+                            } else {
+                                ""
+                            }))
+                            .child(div().w(px(105.)).flex_shrink_0().child(format!("/{name}")))
+                            .child(quiet(description).truncate().min_w_0().flex_1())
+                            .children(command.key_label(&self.bindings).map(keycap))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.choose_slash(index, window, cx)
+                            }))
+                    }),
             )
     }
 
@@ -403,7 +412,7 @@ impl Composer {
         removable: bool,
         cx: &Context<Self>,
     ) -> Stateful<Div> {
-        let enabled = !self.locked() && !self.conflict;
+        let enabled = self.slash.is_none() && !self.locked() && !self.conflict;
         row()
             .id("thumbnails")
             .w_full()

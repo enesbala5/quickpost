@@ -118,9 +118,7 @@ impl Render for Composer {
                 .child(self.shortcuts(cx));
         }
 
-        let composing = self.screen == Screen::Compose;
-        let palette = composing && self.slash_open;
-        let animate = composing && !self.reduced;
+        let filtering = self.slash.is_some();
         let mut error = self.error_feedback(window, cx);
         let has_error = error.is_some();
         let (id, content) = match self.screen {
@@ -153,14 +151,17 @@ impl Render for Composer {
         let fit = self.window_fit.clone();
         frame
             .on_children_prepainted(move |bounds, window, cx| {
+                if filtering {
+                    return;
+                }
                 // Fit the natural content (including notices), not the current viewport.
                 let height = bounds[0]
                     .size
                     .height
                     .ceil()
-                    .max(if palette { px(1.) } else { compact.height })
+                    .max(compact.height)
                     .min(max_height);
-                fit.content(size(width, height), palette, animate, window, cx);
+                fit.request(size(width, height), window, cx);
             })
             .id(id)
             .track_focus(&self.pane_focus)

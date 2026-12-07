@@ -70,16 +70,45 @@ static COMMANDS: [SlashCommand; 7] = [
     },
 ];
 
+/// Extract only the inserted token. An edit to the surrounding text cancels the session.
+pub(crate) fn query<'a>(draft: &str, anchor: usize, edited: &'a str) -> Option<&'a str> {
+    let before = draft.get(..anchor)?;
+    let after = draft.get(anchor..)?;
+    edited
+        .strip_prefix(before)?
+        .strip_suffix(after)?
+        .strip_prefix('/')
+}
+
 pub(crate) fn matches(query: &str) -> Vec<&'static SlashCommand> {
-    COMMANDS
+    let query = query.to_ascii_lowercase();
+    let mut ranked: Vec<_> = COMMANDS
         .iter()
-        .filter(|command| {
-            command
-                .name
-                .get(..query.len())
-                .is_some_and(|prefix| prefix.eq_ignore_ascii_case(query))
+        .filter_map(|command| Some((rank(command.name, &query)?, command)))
+        .collect();
+    ranked.sort_by_key(|(score, _)| *score);
+    ranked.into_iter().map(|(_, command)| command).collect()
+}
+
+// Exact, prefix, substring, then ordered subsequence. Within a subsequence,
+// prefer fewer skipped letters, then an earlier start. Ties keep menu order.
+fn rank(name: &str, query: &str) -> Option<(u8, usize, usize)> {
+    if query.is_empty() || name == query {
+        return Some((0, 0, 0));
+    }
+    if let Some(start) = name.find(query) {
+        return Some((if start == 0 { 1 } else { 2 }, 0, start));
+    }
+    name.match_indices(query.chars().next()?)
+        .filter_map(|(start, _)| {
+            let mut tail = name.get(start..)?.char_indices();
+            let mut end = start;
+            for needle in query.chars() {
+                end = start + tail.find(|&(_, c)| c == needle)?.0;
+            }
+            Some((3, end - start + 1 - query.len(), start))
         })
-        .collect()
+        .min()
 }
 
 pub(crate) fn move_selection(current: usize, delta: isize, len: usize) -> usize {
@@ -124,12 +153,34 @@ mod tests {
     }
 
     #[test]
-    fn matches_case_insensitive_prefixes_only() {
+    fn fuzzy_matches_prioritize_prefixes_and_find_nonconsecutive_letters() {
         let actions: Vec<_> = matches("S").iter().map(|command| command.action).collect();
-        assert_eq!(actions, [SlashAction::Schedule, SlashAction::Shortcuts]);
+        assert_eq!(
+            actions,
+            [
+                SlashAction::Schedule,
+                SlashAction::Shortcuts,
+                SlashAction::Reset,
+                SlashAction::Tools,
+                SlashAction::Targets
+            ]
+        );
         assert_eq!(matches("ToOlS")[0].action, SlashAction::Tools);
-        assert!(matches("ched").is_empty());
+        assert_eq!(matches("ched")[0].action, SlashAction::Schedule);
+        assert_eq!(matches("tls")[0].action, SlashAction::Tools);
         assert!(matches("targets-extra").is_empty());
+        assert!(matches("é").is_empty());
+    }
+
+    #[test]
+    fn inline_query_preserves_text_on_both_sides_of_the_cursor() {
+        let draft = "📝 text";
+        let anchor = "📝 ".len();
+        assert_eq!(query(draft, anchor, "📝 /tlstext"), Some("tls"));
+        assert_eq!(query(draft, anchor, "📝 /text"), Some(""));
+        assert_eq!(query(draft, anchor, draft), None);
+        assert_eq!(query(draft, anchor, "📝 /tls"), None);
+        assert_eq!(query(draft, 1, draft), None);
     }
 
     #[test]

@@ -109,9 +109,8 @@ pub struct Composer {
     host: Host,
     pub draft: Draft,
     pub editor: Entity<InputState>,
-    pub slash_input: Entity<InputState>,
-    pub slash_open: bool,
-    pub slash_selected: usize,
+    pub(crate) slash: Option<palette::SlashSession>,
+    pub(crate) editor_height: std::rc::Rc<std::cell::Cell<gpui::Pixels>>,
     pub time: Entity<InputState>,
     pub calendar: Entity<CalendarState>,
     pub screen: Screen,
@@ -163,7 +162,6 @@ impl Composer {
         cx: &mut Context<Self>,
     ) -> Self {
         let (editor, editor_change) = Self::new_editor(&draft.text, window, cx);
-        let (slash_input, slash_change) = Self::new_slash_input(window, cx);
         let time = cx.new(|cx| InputState::new(window, cx).placeholder("HH:MM"));
         let calendar = cx.new(|cx| CalendarState::new(window, cx));
         let calendar_change =
@@ -229,9 +227,8 @@ impl Composer {
             host,
             draft,
             editor,
-            slash_input,
-            slash_open: false,
-            slash_selected: 0,
+            slash: None,
+            editor_height: Default::default(),
             time,
             calendar,
             screen: Screen::Compose,
@@ -270,7 +267,7 @@ impl Composer {
             error_timer: None,
             status_task: None,
             editor_change,
-            _subscriptions: vec![calendar_change, slash_change, key_intercept, active],
+            _subscriptions: vec![calendar_change, key_intercept, active],
         }
     }
 
@@ -335,8 +332,9 @@ impl Composer {
     }
 
     pub fn focus_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.slash_open {
-            self.slash_input
+        if let Some(session) = &self.slash {
+            session
+                .input
                 .update(cx, |input, cx| input.focus(window, cx));
         } else if self.keys {
             self.pane_focus.focus(window);
@@ -346,7 +344,7 @@ impl Composer {
     }
 
     pub fn screen(&mut self, screen: Screen, window: &mut Window, cx: &mut Context<Self>) {
-        self.slash_open = false;
+        self.slash = None;
         self.screen = screen;
         self.account_platform = None;
         self.image_preview = None;

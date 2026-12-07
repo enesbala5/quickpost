@@ -1,4 +1,4 @@
-//! The command query belongs to its own input, never to the autosaved draft.
+//! Edit the command inline on a temporary copy so neither autosave nor draft undo sees it.
 use gpui::{AppContext, Context, Entity, EntityInputHandler, Keystroke, Subscription, Window};
 use gpui_component::input::{InputEvent, InputState};
 
@@ -7,32 +7,32 @@ use super::{
     slash::{self, SlashAction, SlashCommand},
 };
 
+pub(crate) struct SlashSession {
+    pub input: Entity<InputState>,
+    pub selected: usize,
+    pub needs_initial_scroll: bool,
+    anchor: usize,
+    _change: Subscription,
+}
+
 fn typed_slash(stroke: &Keystroke) -> bool {
     let m = stroke.modifiers;
     !m.control && !m.platform && !m.alt && stroke.key_char.as_deref().unwrap_or(&stroke.key) == "/"
 }
 
 impl Composer {
-    pub(super) fn new_slash_input(
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> (Entity<InputState>, Subscription) {
-        let input = cx.new(|cx| InputState::new(window, cx));
-        let change = cx.subscribe(&input, |this, _, event, cx| {
-            if matches!(event, InputEvent::Change) {
-                this.slash_selected = 0;
-                cx.notify();
-            }
-        });
-        (input, change)
-    }
-
     pub fn slash_matches(&self, cx: &Context<Self>) -> Vec<&'static SlashCommand> {
-        let can_switch_mode = self.can_switch_mode();
-        slash::matches(self.slash_input.read(cx).value().as_str())
+        let Some(session) = &self.slash else {
+            return Vec::new();
+        };
+        let value = session.input.read(cx).value();
+        let Some(query) = slash::query(&self.draft.text, session.anchor, &value) else {
+            return Vec::new();
+        };
+        slash::matches(query)
             .into_iter()
             .filter(|command| command.action != SlashAction::Schedule || self.can_schedule())
-            .filter(|command| command.action != SlashAction::Mode || can_switch_mode)
+            .filter(|command| command.action != SlashAction::Mode || self.can_switch_mode())
             .collect()
     }
 
@@ -50,61 +50,96 @@ impl Composer {
         {
             return false;
         }
-        let at_boundary = self.editor.update(cx, |input, cx| {
-            input
+        let Some((anchor, mut position)) = self.editor.update(cx, |input, cx| {
+            let anchor = input.cursor();
+            (input
                 .selected_text_range(true, window, cx)
                 .is_some_and(|s| s.range.is_empty())
-                && input.value()[..input.cursor()]
-                    .chars()
-                    .next_back()
-                    .is_none_or(char::is_whitespace)
+                && self.draft.text.get(..anchor).is_some_and(|prefix| {
+                    prefix.chars().next_back().is_none_or(char::is_whitespace)
+                })
+                && input.value().as_str() == self.draft.text)
+                .then(|| (anchor, input.cursor_position()))
+        }) else {
+            return false;
+        };
+
+        let mut value = self.draft.text.clone();
+        value.insert(anchor, '/');
+        position.character += 1;
+        let input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .multi_line(true)
+                .default_value(value)
         });
-        if at_boundary {
-            self.slash_open = true;
-            self.slash_selected = 0;
-            self.slash_input.update(cx, |input, cx| {
-                input.set_value("", window, cx);
-                input.focus(window, cx);
-            });
-            cx.notify();
-        }
-        at_boundary
+        input.update(cx, |input, cx| {
+            input.set_cursor_position(position, window, cx)
+        });
+        let change = cx.subscribe_in(&input, window, |this, input, event, window, cx| {
+            if let InputEvent::Change = event
+                && let Some(session) = &mut this.slash
+                && &session.input == input
+            {
+                let value = input.read(cx).value();
+                if slash::query(&this.draft.text, session.anchor, &value).is_some() {
+                    session.selected = 0;
+                    cx.notify();
+                } else {
+                    // An edit outside the token (or deleting the slash) dismisses it.
+                    this.close_slash(window, cx);
+                }
+            }
+        });
+        self.slash = Some(SlashSession {
+            input,
+            selected: 0,
+            needs_initial_scroll: true,
+            anchor,
+            _change: change,
+        });
+        cx.notify();
+        true
     }
 
     pub fn close_slash(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.slash_open = false;
-        self.focus_editor(window, cx);
-        cx.notify();
+        if self.slash.take().is_some() {
+            self.focus_editor(window, cx);
+            cx.notify();
+        }
     }
 
-    /// Called instead of the compose shortcut handler while the picker owns input.
     pub(super) fn slash_key(
         &mut self,
         stroke: &Keystroke,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self
-            .slash_input
+        let Some(session) = &self.slash else { return };
+        if session
+            .input
             .update(cx, |input, cx| input.marked_text_range(window, cx))
             .is_some()
         {
             return;
         }
         let plain = !stroke.modifiers.modified();
-        let empty = self.slash_input.read(cx).value().is_empty();
+        let selected = session.selected;
+        let value = session.input.read(cx).value();
+        let empty_at_slash = slash::query(&self.draft.text, session.anchor, &value) == Some("")
+            && session.input.read(cx).cursor() == session.anchor + 1;
         match stroke.key.as_str() {
             "escape" if plain => self.close_slash(window, cx),
-            "backspace" if plain && empty => self.close_slash(window, cx),
             "up" | "down" if plain => {
                 let delta = if stroke.key == "up" { -1 } else { 1 };
-                self.slash_selected =
-                    slash::move_selection(self.slash_selected, delta, self.slash_matches(cx).len());
+                let next = slash::move_selection(selected, delta, self.slash_matches(cx).len());
+                if let Some(session) = &mut self.slash {
+                    session.selected = next;
+                }
                 cx.notify();
             }
-            "enter" if plain => self.choose_slash(self.slash_selected, window, cx),
-            "enter" | "tab" => {} // Never submit the post or tab into hidden compose controls.
-            _ if empty && typed_slash(stroke) => {
+            "enter" if plain => self.choose_slash(selected, window, cx),
+            "enter" | "tab" => {} // Never submit a draft or move focus while filtering.
+            _ if empty_at_slash && typed_slash(stroke) => {
                 self.close_slash(window, cx);
                 self.editor.update(cx, |input, cx| {
                     input.replace_text_in_range(None, "/", window, cx)
@@ -116,7 +151,7 @@ impl Composer {
     }
 
     pub fn choose_slash(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.slash_open || self.screen != Screen::Compose || self.locked() || self.conflict {
+        if self.screen != Screen::Compose || self.locked() || self.conflict {
             return;
         }
         let Some(command) = self.slash_matches(cx).get(index).copied() else {

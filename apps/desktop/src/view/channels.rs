@@ -96,7 +96,7 @@ impl Composer {
         if targets.is_empty() {
             return None;
         }
-        let enabled = !self.locked() && !self.conflict;
+        let enabled = self.slash.is_none() && !self.locked() && !self.conflict;
         Some(
             row()
                 .relative()

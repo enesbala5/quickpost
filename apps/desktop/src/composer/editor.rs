@@ -205,12 +205,14 @@ impl Composer {
     }
 
     pub fn toggle_shortcuts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.slash = None;
         self.keys = !self.keys;
         self.focus_editor(window, cx);
         cx.notify();
     }
 
     pub fn open_image(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        self.slash = None;
         self.image_preview = Some(path);
         self.pane_focus.focus(window);
         cx.notify();
@@ -242,7 +244,7 @@ impl Composer {
     }
 
     pub(super) fn key(&mut self, stroke: &Keystroke, window: &mut Window, cx: &mut Context<Self>) {
-        if self.slash_open {
+        if self.slash.is_some() {
             self.slash_key(stroke, window, cx);
             return;
         }
