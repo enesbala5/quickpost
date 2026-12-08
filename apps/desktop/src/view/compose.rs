@@ -23,6 +23,22 @@ fn palette_height(rows: usize) -> Pixels {
     px(rows as f32 * ROW_HEIGHT + (rows - 1) as f32 * ROW_GAP)
 }
 
+/// Menu under the caret line, inside the composer. Never covers the token itself.
+fn slash_menu_place(height: Pixels, caret_line: u32) -> (usize, Pixels) {
+    let below = px((caret_line as f32 + 1.) * EDITOR_LINE + MENU_GAP);
+    let rows = (1..=3)
+        .rev()
+        .find(|&rows| height >= below + palette_height(rows))
+        .unwrap_or(1);
+    let menu = palette_height(rows);
+    let top = if below + menu <= height {
+        below
+    } else {
+        (height - menu).max(px(EDITOR_LINE))
+    };
+    (rows, top)
+}
+
 fn draft_input(state: &Entity<InputState>) -> Input {
     Input::new(state)
         .appearance(false)
@@ -112,29 +128,29 @@ impl Composer {
             let highlighted = session.selected;
             let input = session.input.clone();
             let initial_scroll = std::mem::take(&mut session.needs_initial_scroll);
-            // Reuse the editor's last layout slot. Results never take space from the window.
+            // Same slot and same text metrics as the composer. The token stays in
+            // this field (`/atta`); the menu floats under the caret and does not
+            // become a second input or grow the window.
             let measured = self.editor_height.get();
             let height = if measured > px(0.) {
                 measured
             } else {
                 px(EDITOR_MIN)
             };
-            let visible_rows = (1..=3)
-                .rev()
-                .find(|&rows| height >= palette_height(rows) + px(MENU_GAP + EDITOR_LINE))
-                .unwrap_or(1);
-            let input_height = height - palette_height(visible_rows) - px(MENU_GAP);
+            let caret_line = input.read(cx).cursor_position().line;
+            let (visible_rows, menu_top) = slash_menu_place(height, caret_line);
             column()
+                .relative()
                 .h(height)
+                .w_full()
                 .flex_shrink_0()
-                .gap(px(MENU_GAP))
                 .overflow_hidden()
                 .when(initial_scroll, |el| {
                     let input = input.downgrade();
                     el.on_children_prepainted(move |_, window, cx| {
                         let input = input.clone();
                         window.defer(cx, move |window, cx| {
-                            // The scratch editor can scroll to its caret once it has layout.
+                            // Scroll the caret into view once the field has layout.
                             if let Some(input) = input.upgrade()
                                 && input.read(cx).focus_handle(cx).is_focused(window)
                             {
@@ -145,8 +161,16 @@ impl Composer {
                         });
                     })
                 })
-                .child(draft_input(&input).h(input_height).flex_shrink_0())
-                .child(self.slash_palette(highlighted, visible_rows, cx))
+                .child(draft_input(&input).h(height))
+                .child(
+                    div()
+                        .occlude()
+                        .absolute()
+                        .left_0()
+                        .right_0()
+                        .top(menu_top)
+                        .child(self.slash_palette(highlighted, visible_rows, cx)),
+                )
         } else {
             column()
                 .relative()
@@ -459,5 +483,17 @@ impl Composer {
                 }
                 tile
             }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn slash_menu_sits_under_the_token_line() {
+        let (rows, top) = slash_menu_place(px(EDITOR_MIN), 0);
+        assert_eq!(rows, 3);
+        assert_eq!(top, px(EDITOR_LINE + MENU_GAP));
     }
 }

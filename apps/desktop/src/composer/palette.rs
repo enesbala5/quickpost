@@ -1,4 +1,5 @@
-//! Edit the command inline on a temporary copy so neither autosave nor draft undo sees it.
+//! The command token is typed inline. A temporary copy of the composer holds it so
+//! autosave and draft undo never see `/attach` while the menu is open.
 use gpui::{AppContext, Context, Entity, EntityInputHandler, Keystroke, Subscription, Window};
 use gpui_component::input::{InputEvent, InputState};
 
