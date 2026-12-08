@@ -8,7 +8,7 @@ A change to an existing QuickPost surface.
 
 ## Sequence
 
-1. Name the surface. Open `<repo>/misc/design/<slug>/` or create it from the current UI, with `BRIEF.md`, and index it in `<repo>/misc/design/PROJECTS.md`.
+1. Name the surface. Open `<repo>/misc/design/projects/<slug>/` or create it from the current UI, with `BRIEF.md`, and index it in `<repo>/misc/design/PROJECTS.md`.
 2. State the change against the current UI. Put undecided points in `BRIEF.md`.
 3. If the user has not given direction, ask once, then stop.
 4. When the user approves the direction, record it in `DECISIONS.md`. Implementation is a separate task after that approval.

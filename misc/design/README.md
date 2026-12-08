@@ -4,9 +4,7 @@ QuickPost interface design, as a project layer under the shared design module.
 
 The shared module at `<config>/misc/modules/design/` selects one intent and hands the original request here. This folder owns QuickPost gates, the intent sequence, and per-surface records. It does not restate that module.
 
-Read `<repo>/misc/design/AGENTS.md` for the hard gates.
-
-Router: `<repo>/.agents/skills/design/SKILL.md`.
+After the shared handoff, read `<repo>/misc/design/AGENTS.md` for the QuickPost gates, then open only the local entry for the selected intent below. Do not choose an intent again.
 
 ## Intents
 
@@ -25,7 +23,7 @@ Router: `<repo>/.agents/skills/design/SKILL.md`.
 
 ## Records
 
-One record per surface at `<repo>/misc/design/<slug>/`. Keep `<repo>/misc/design/PROJECTS.md` current.
+One record per surface at `<repo>/misc/design/projects/<slug>/`. Keep `<repo>/misc/design/PROJECTS.md` current.
 
 ## Lesson consumption
 

@@ -9,7 +9,7 @@ A read-only check of a QuickPost surface.
 ## Sequence
 
 1. Name the surface and the question being checked.
-2. Compare the current UI with the approved notes in `<repo>/misc/design/<slug>/` when that record exists.
+2. Compare the current UI with the approved notes in `<repo>/misc/design/projects/<slug>/` when that record exists.
 3. Report what holds and what does not. Do not edit product code or the record.
 
 ## Gates

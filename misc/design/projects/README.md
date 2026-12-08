@@ -1,6 +1,6 @@
 # Records
 
-One record per QuickPost surface. This folder holds the shape only. Records live at `<repo>/misc/design/<slug>/`.
+One record per QuickPost surface. Each record lives in its own directory at `<repo>/misc/design/projects/<slug>/`.
 
 ## Slug rules
 
@@ -14,4 +14,4 @@ One record per QuickPost surface. This folder holds the shape only. Records live
 
 ## Index
 
-`<repo>/misc/design/PROJECTS.md` lists one status and one line per surface. It is for discovery, not approval.
+`<repo>/misc/design/PROJECTS.md` lists one status and one line per surface, linking to `projects/<slug>/BRIEF.md` relative to the index. It is for discovery, not approval.

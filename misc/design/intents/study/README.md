@@ -9,7 +9,7 @@ Learn from a reference and keep principles for a QuickPost surface.
 ## Sequence
 
 1. Name the reference and the surface it informs.
-2. Open or create `<repo>/misc/design/<slug>/` and add the principles to `BRIEF.md` under a principles heading. Index a new record in `<repo>/misc/design/PROJECTS.md`.
+2. Open or create `<repo>/misc/design/projects/<slug>/` and add the principles to `BRIEF.md` under a principles heading. Index a new record in `<repo>/misc/design/PROJECTS.md`.
 3. Principles say what to carry over. They do not specify a layout to copy and they do not approve building.
 
 ## Gates

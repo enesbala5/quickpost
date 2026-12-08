@@ -8,7 +8,7 @@ A new QuickPost screen, panel, or control that does not already exist.
 
 ## Sequence
 
-1. Name the surface in a short slug. If `<repo>/misc/design/<slug>/` does not exist, create it with `BRIEF.md` and add one line to `<repo>/misc/design/PROJECTS.md`.
+1. Name the surface in a short slug. If `<repo>/misc/design/projects/<slug>/` does not exist, create it with `BRIEF.md` and add one line to `<repo>/misc/design/PROJECTS.md`.
 2. Write the request into `BRIEF.md`: what the surface is, what it must not change, and what is still undecided.
 3. If the user has not given direction, ask once, then stop.
 4. When the user approves the direction, record that approval in `DECISIONS.md`. Implementation is a separate task after that approval.

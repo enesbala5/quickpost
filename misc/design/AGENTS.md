@@ -6,24 +6,15 @@ There is no local lessons guide. Do not invent lesson paths or copy rules from a
 
 This file holds the hard gates only. Intent files add the sequence.
 
-## Start here
-
-The router is `<repo>/.agents/skills/design/SKILL.md`. It routes to one intent:
-
-- **make** — `<repo>/misc/design/intents/make/README.md`
-- **revise** — `<repo>/misc/design/intents/revise/README.md`
-- **verify** — `<repo>/misc/design/intents/verify/README.md`
-- **study** — `<repo>/misc/design/intents/study/README.md`
-
 ## Nested files
 
-- Load the chain, root first: this file, then the intent file the request names. A nested file only adds or overrides.
+- After reading these gates, follow the intent selected by the shared module via the index in `<repo>/misc/design/README.md`. A nested file only adds or overrides.
 - Cross-file references use root-anchored repo tokens, never relative chains.
 - Do not open a second intent for the same request.
 
 ## Records
 
-One record per surface, at `<repo>/misc/design/<slug>/`. `<repo>/misc/design/PROJECTS.md` is the index. The shape is in `<repo>/misc/design/projects/README.md`.
+Create and look up surface records only under `<repo>/misc/design/projects/<slug>/`, never directly under `<repo>/misc/design/`. `<repo>/misc/design/PROJECTS.md` is the index. The shape is in `<repo>/misc/design/projects/README.md`.
 
 ## Providers
 
